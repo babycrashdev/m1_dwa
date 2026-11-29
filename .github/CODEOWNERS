@@ -1,0 +1,13 @@
+# CODEOWNERS — Règles d'attribution automatique des reviewers sur les Pull Requests
+#
+# Ce fichier est volontairement commenté en attendant que les membres de l'équipe
+# ajoutent leurs handles GitHub (@username).
+# Pour activer une règle, décommentez la ligne et remplacez les placeholders.
+#
+# Propriétaires globaux par défaut (les 3 développeurs) :
+# * @dev1 @dev2 @dev3
+#
+# Exemples par périmètre :
+# /backend/ @dev1 @dev2
+# /frontend/ @dev2 @dev3
+# /.github/ @dev1 @dev2 @dev3

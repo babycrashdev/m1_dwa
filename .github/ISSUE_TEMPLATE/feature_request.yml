@@ -1,0 +1,33 @@
+name: Demande d'évolution
+description: Proposer une nouvelle fonctionnalité ou une amélioration technique
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Périmètre
+      options:
+        - Backend (Spring Boot)
+        - Frontend (Vue 3 / Vite)
+        - Fullstack (Backend + Frontend)
+        - Infra / Docker
+        - CI / GitHub / Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Objectif
+      description: Quel besoin ou problème cette évolution résout-elle ?
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Détails & critères d'acceptation
+      description: Décrivez le comportement souhaité et les conditions pour considérer la tâche terminée.
+    validations:
+      required: false

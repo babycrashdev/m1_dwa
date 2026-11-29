@@ -1,0 +1,84 @@
+# Journal Partagé des Agents — `m1_dwa`
+
+Journal chronologique et append-only des découvertes transverses, contraintes techniques, pièges et décisions d'architecture.  
+**Règle** : ne pas supprimer l'historique utile. Respecter systématiquement le gabarit ci-dessous pour toute nouvelle entrée (cf. [`.agents/README.md`](file:///home/damien/Documents/BaByDev/m1_dwa/.agents/README.md)).
+
+```markdown
+### [YYYY-MM-DD] — Titre court
+- **Date** : YYYY-MM-DD
+- **Agent / Tâche** : <Nom de l'agent ou tâche>
+- **Constat** : <Fait vérifié, sourcé `chemin:ligne` ou commande exacte>
+- **Impact** : <Conséquence concrète pour les prochains agents / le déploiement / l'équipe>
+- **Références / Action recommandée** *(optionnel)* : <Liens fichiers/lignes ou consigne>
+```
+
+---
+
+## Notes transverses
+
+### [2026-11-20] — `.agents/` n'est PAS ignoré par `.gitignore`
+- **Date** : 2026-11-20
+- **Agent / Tâche** : Orchestrateur — Audit initial baseline
+- **Constat** : `git check-ignore -v .agents/` retourne le code `1` (sortie vide : non ignoré), alors que `git check-ignore -v .agent/` retourne `.gitignore:2:.agent/	.agent/` (code `0`). Seul `.agent/` au singulier est exclu dans `.gitignore:2` (`# BMAD Ignores`).
+- **Impact** : Tout fichier créé dans `.agents/` apparaît en suivi Git (`?? .agents/`) et sera commité/partagé avec les 3 développeurs, ce qui est souhaitable pour une base de connaissances d'équipe (à ne pas modifier dans `.gitignore` sans décision explicite).
+- **Références / Action recommandée** : Conserver `.agents/` versionné dans Git.
+
+### [2026-11-20] — Piège critique WebSocket : l'endpoint `/ws` natif (sans SockJS) est utilisé en production par le frontend
+- **Date** : 2026-11-20
+- **Agent / Tâche** : Orchestrateur — Audit initial baseline
+- **Constat** : `backend/rplaceserv/src/main/java/com/example/m1dwa/config/WebSocketConfig.java:30-32` enregistre `/ws` sans SockJS avec le commentaire trompeur `//sans SockJS pour des tests (à enlever plus tard)` juste après `registry.addEndpoint("/ws")...withSockJS()` (`:26-28`). Or le frontend (`frontend/rplace-client/package.json:14`, `src/stores/rplace.ts:110`) utilise `@stomp/stompjs` en WebSocket natif (`brokerURL: import.meta.env.VITE_WS_URL`) **sans `sockjs-client`**.
+- **Impact** : Supprimer les lignes `:31-32` en suivant littéralement le commentaire Java casserait immédiatement toutes les connexions WebSocket temps réel du frontend.
+- **Références / Action recommandée** : Conserver obligatoirement l'endpoint `/ws` natif (et plutôt supprimer `.withSockJS()` `:28` si inutile), après avoir externalisé `setAllowedOrigins(...)`.
+
+### [2026-11-20] — Branche distante divergente `origin/deploy` (`db14d05`) non réconciliée avec `main`
+- **Date** : 2026-11-20
+- **Agent / Tâche** : Orchestrateur — Audit initial baseline
+- **Constat** : `git rev-list --left-right --count main...origin/deploy` retourne `6	7` : `origin/deploy` (`db14d05`) contient 7 commits absents de `main@3e9e678`, dont `4ebb7b8` (`feat: ajout de la config de deploy`, modifiant `backend/docker-compose.yml`, `SecurityConfig.java`, `WebSocketConfig.java`, `frontend/rplace-client/vite.config.ts`, `package-lock.json` et ajoutant `CorsConfig.java`), `3529c16` (`fix: websocket missing intercept`) et `48c1b48` (`fix: scoreboard pas affiché pour user pas connécté`).
+- **Impact** : Repartir sur le déploiement ou le CORS depuis `main` sans inspecter `origin/deploy` risque de réinventer des correctifs déjà tentés ou de créer de futurs conflits de fusion.
+- **Références / Action recommandée** : Inspecter le diff `git diff main...origin/deploy`, cherry-pick ou archiver proprement ces commits avant de figer la configuration de déploiement sur `main`.
+
+### [2026-11-20] — Workflow `.github/workflows/GitlabAutoPush.yml` incohérent et actif sur `main`
+- **Date** : 2026-11-20
+- **Agent / Tâche** : Orchestrateur — Audit initial baseline
+- **Constat** : Seul workflow GitHub Actions du dépôt (`.github/workflows/GitlabAutoPush.yml:1-30`), déclenché à chaque `push` sur `main` et tout tag (`:3-6`). Sa ligne `:25` écrit les credentials `~/.git-credentials` pour `rplaceclicker_dev_web_2026.git` mais sa ligne `:26` ajoute le remote `gitlab` vers `DWA2026_DamienLacaton_TitouanCharrier_LukasBouzom.git`. Aucun workflow CI (build Maven, `npm run build`, tests) n'existe.
+- **Impact** : Tout push ou merge sur `main` déclenche un job de miroir potentiellement en échec d'authentification vers l'ancien dépôt GitLab UPPA, sans aucune vérification CI de compilation/build.
+- **Références / Action recommandée** : Arbitrer avec l'équipe le maintien ou la suppression de `GitlabAutoPush.yml` (et corriger `:25` si conservé) avant la mise en place de la CI/CD GitHub Actions.
+
+### [2026-11-20] — Limites d'environnement lors de l'audit baseline (`NON VÉRIFIÉ`)
+- **Date** : 2026-11-20
+- **Agent / Tâche** : Orchestrateur — Audit initial baseline
+- **Constat** : Lors de l'audit sur la machine hôte le `2026-11-20` : (1) daemon Docker arrêté (`docker info` -> exit `1`, socket `/var/run/docker.sock` absent) ; (2) `backend/.env` et `frontend/rplace-client/.env` absents ; (3) `frontend/rplace-client/node_modules/` absent ; (4) `podman` et `usql` absents (`exit 127`) ; (5) JDK local `21.0.7` (cible `pom.xml:17` = `17`), Maven `3.9.9` (`mvnw` absent), Node `v24.21.0`, npm `11.19.0`.
+- **Impact** : Restent **`NON VÉRIFIÉ`** : démarrage MariaDB + Spring Boot via Docker Compose, contrainte DDL Hibernate sur `Slot` (`Slot.java:12-14` `slotIndex` vs `slot_index`), `npm run type-check` (8 imports `.ts` explicites) et `npm run build` (bundling Vite des sprites dynamiques `src/assets/building/*.png`).
+- **Références / Action recommandée** : Lever en priorité ces vérifications dès l'installation des dépendances (`npm ci`), la création des `.env` et le démarrage du daemon Docker.
+
+### [2026-11-20] — Désynchronisations Backend <-> Frontend critiques à connaître
+- **Date** : 2026-11-20
+- **Agent / Tâche** : Orchestrateur — Audit initial baseline
+- **Constat** :
+  1. `PixelService.java:143` publie `{"type":"refresh"}` sur `/topic/scoreboard` puis `:150` appelle `pushScoreboard()` (`{"type":"full",...}`), alors que le frontend (`src/stores/rplace.ts:121-130`) ne gère que `'full'` et `'record'`.
+  2. `upgrades/worker.yml:3` a `basePrice: 0` (`ClickerService.java:80` -> gratuit à l'infini).
+  3. `src/stores/clicker/upgradeStore.ts:262,290-301` appelle `POST /api/user/clicker/map/parcel-spawned` toutes les `50 ms` sans verrou *in-flight* tant que `parcelPresent === false`.
+  4. `src/components/common/Profile.vue:22,35` affiche le solde depuis `scoreboardStore.entries` (`0` tant que non chargé) au lieu de `gameStore.money`.
+  5. `src/scripts/auth.ts:95,105-109` préremplit et renvoie `'********'` à `PUT /api/user/profile` (filtré côté back par `UserController.java:42`).
+- **Impact** : Risque de saturation HTTP/BDD en production (`parcel-spawned` + `ScoreboardService` N+1) et comportements incohérents côté joueur.
+- **Références / Action recommandée** : Voir `P1-1` et `P1-4` dans [`.agents/audit_etat_actuel.md`](file:///home/damien/Documents/BaByDev/m1_dwa/.agents/audit_etat_actuel.md).
+
+### [2026-11-20] — Documentation historique du dépôt fortement obsolète
+- **Date** : 2026-11-20
+- **Agent / Tâche** : Orchestrateur — Audit initial baseline
+- **Constat** : `docs/db_schema.md` ne documente qu'1 table (`users`) sur 8 réelles ; `docs/cad.md` décrit un jeu `50x50` en `JSP` avec mécaniques absentes du code ; `CHANGELOG.md` est figé au `2026-04-20` (183 commits de retard sur `HEAD`) et affirme à tort l'externalisation complète des secrets (`:8`) ; `README.md:46-51` enchaîne deux `cd` invalides ; `CONTRIBUTING.md:9,15-16` cite `Node v18+` (au lieu de `^20.19.0 || >=22.12.0`) et ordonne `docker-compose up` avant `mvn clean package`.
+- **Impact** : Un développeur ou agent suivant la doc historique échoue au démarrage ou travaille sur de fausses hypothèses architecturales.
+- **Références / Action recommandée** : Toujours se référer à [`.agents/project_context.md`](file:///home/damien/Documents/BaByDev/m1_dwa/.agents/project_context.md) et au code source avant de mettre à jour la doc utilisateur (`P2-1`).
+
+### [2026-11-29] — Mise en place CI GitHub Actions, gouvernance `.github/` et refonte `CONTRIBUTING.md`
+- **Date** : 2026-11-29
+- **Agent / Tâche** : Agent Spécialiste GitHub, Workflow Git & CI/CD — Initialisation gouvernance & CI
+- **Constat** :
+  1. `.github/workflows/GitlabAutoPush.yml` a été supprimé (miroir GitLab UPPA non conservé selon arbitrage utilisateur).
+  2. Création de `.github/workflows/ci.yml` (`push` sur `main`, `pull_request` vers `main`, `workflow_dispatch`) avec deux jobs parallèles : `backend` (`Backend (Java 17 / Maven)` exécutant `mvn -B verify` dans `backend/rplaceserv`) et `frontend` (`Frontend (Node 22 / Vue + Vite)` exécutant `npm ci`, `npm run type-check`, `npm run build-only` dans `frontend/rplace-client` avec `VITE_API_URL` et `VITE_WS_URL` factices alignés sur `.env.example`).
+  3. Création de `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{config.yml,bug_report.yml,feature_request.yml}` et `.github/CODEOWNERS` (squelette commenté à compléter par les 3 développeurs).
+  4. Refonte de `CONTRIBUTING.md` (prérequis Node `^20.19.0 || >=22.12.0`, ordre `mvn clean package` avant `docker compose up -d`, workflow PR sur `main`, commandes CI locales, tag final `rendu-final`).
+  5. Vérifications locales : validation syntaxique YAML (`yaml.safe_load`) OK sur les 4 fichiers `.github/**/*.yml` ; `cd backend/rplaceserv && mvn -B verify` -> `BUILD SUCCESS` (exit `0`, 0 test car `src/test/` inexistant). Le job `frontend` reste `NON VÉRIFIÉ` localement (`node_modules/` absent) et sera validé au premier run GitHub Actions.
+  6. Arbitrages Git consignés : `origin/deploy` est déclarée obsolète et `dev-damien` reste à traiter ultérieurement (PR/merge manquant). `README.md:1` contient encore le badge `GitlabAutoPush.yml` (hors périmètre de cette tâche).
+- **Impact** : Toute PR vers `main` déclenchera automatiquement la vérification Maven et Vue/TypeScript/Vite. La protection de branche `main` et le nettoyage éventuel du secret `GITLAB_TOKEN` restent à configurer manuellement dans l'interface GitHub (GitHub CLI `gh` absent).
+- **Références / Action recommandée** : Activer la protection de branche `main` dans GitHub Settings après le premier run CI afin de rendre obligatoires `Backend (Java 17 / Maven)` et `Frontend (Node 22 / Vue + Vite)`.
