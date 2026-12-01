@@ -141,3 +141,13 @@ Journal chronologique et append-only des découvertes transverses, contraintes t
   4. `cloudflared` est absent sur le poste local (`Get-Command cloudflared` vide) ; la procédure complète d'installation, création du tunnel `api-rplace.babycrash.fr` -> `http://localhost:8080/` et validation est documentée dans [`docs/DEPLOY_CLOUDFLARE.md`](file:///d:/Documents/BaByDev/m1/m1_dwa/docs/DEPLOY_CLOUDFLARE.md).
 - **Impact** : Le pipeline est prêt pour déployer automatiquement le frontend sur `main` dès que les secrets GitHub Actions seront renseignés. Les tests en ligne de `rplace.babycrash.fr` et du tunnel `api-rplace.babycrash.fr` sont **`EN ATTENTE DNS (babycrash.fr Active sur Cloudflare)`**.
 - **Références / Action recommandée** : Ajouter `CLOUDFLARE_API_TOKEN` et `CLOUDFLARE_ACCOUNT_ID` dans GitHub Secrets, installer et authentifier `cloudflared` puis valider `https://api-rplace.babycrash.fr/actuator/health` et `https://rplace.babycrash.fr` une fois `babycrash.fr` `Active` sur Cloudflare.
+
+### [2026-12-01] — Épinglage de Wrangler `4.170.0` dans `.github/workflows/ci.yml` (`fix/wrangler-v4`)
+- **Date** : 2026-12-01
+- **Agent / Tâche** : Agent Spécialiste GitHub, Workflow Git & CI/CD — Branche `fix/wrangler-v4`
+- **Constat** :
+  1. Le run GitHub Actions [`46687040948`](https://github.com/babycrashdev/m1_dwa/actions/runs/46687040948) sur `main @ b405116` a échoué dans `deploy-frontend` (`Deploy Frontend (Cloudflare Workers)`) car `cloudflare/wrangler-action@v3` sans `wranglerVersion` installait `wrangler 3.90.0` par défaut, lequel échoue sur `frontend/rplace-client/wrangler.jsonc` (Workers Static Assets sans champ `main` : `Missing entry-point`).
+  2. Ajout de `wranglerVersion: '4.170.0'` sous `with:` de `cloudflare/wrangler-action@v3` dans [`.github/workflows/ci.yml`](file:///d:/Documents/BaByDev/m1/m1_dwa/.github/workflows/ci.yml#L98-L105) sans modifier `frontend/rplace-client/package.json` ni les noms des jobs requis (`Backend (Java 17 / Maven)` et `Frontend (Node 22 / Vue + Vite)`).
+  3. Validation locale par `yaml.safe_load` et assertions Python : syntaxe YAML valide, noms de jobs requis inchangés, `wranglerVersion == '4.170.0'`.
+- **Impact** : Lors du prochain `push` sur `main` (après approbation et merge de la PR `fix/wrangler-v4 -> main`), `deploy-frontend` installera Wrangler `4.170.0` compatible avec Workers Static Assets. Comme `deploy-frontend` a pour condition `github.event_name == 'push' && github.ref == 'refs/heads/main'`, son exécution effective reste `NON VÉRIFIÉ` sur GitHub Actions jusqu'au merge sur `main`.
+- **Références / Action recommandée** : Approuver et merger la PR `fix/wrangler-v4 -> main`, puis vérifier le run `CI` déclenché sur `main`.
