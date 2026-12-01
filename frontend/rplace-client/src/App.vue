@@ -138,8 +138,7 @@
     }
     
     if (rplaceStore.stompClient) {
-      rplaceStore.stompClient.deactivate();
-      rplaceStore.stompClient = null;
+      rplaceStore.disconnectWebSocket();
     }
     rplaceStore.connectWebSocket();
   });
