@@ -7,17 +7,18 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
+import java.security.Principal;
 
 @Component
 @RequiredArgsConstructor
@@ -30,24 +31,41 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
         StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+        if (accessor == null) {
+            return message;
+        }
 
-        if (StompCommand.CONNECT.equals(accessor.getCommand())) {
+        StompCommand command = accessor.getCommand();
+        if (StompCommand.CONNECT.equals(command)) {
             String authHeader = accessor.getFirstNativeHeader("Authorization");
-            log.info("WebSocket connecter avec l'entete: {}", authHeader);
 
-            if (authHeader != null && authHeader.startsWith("Bearer ")) {
-                String token = authHeader.substring(7);
-                if (jwtUtils.validateJwtToken(token)) {
-                    String username = jwtUtils.getUsernameFromJwtToken(token);
-                    UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-                    
-                    UsernamePasswordAuthenticationToken authentication = 
-                            new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
-                    
-                    accessor.setUser(authentication);
-                    log.info("WebSocket user connecté: {}", username);
-                } else {
-                    log.error("Token JWT invalide pour la connexion WebSocket");
+            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+                log.warn("Connexion WebSocket rejetée : en-tête Authorization manquant ou invalide");
+                throw new MessageDeliveryException(message, "Authentification WebSocket requise");
+            }
+
+            String token = authHeader.substring(7);
+            if (!jwtUtils.validateJwtToken(token)) {
+                log.warn("Connexion WebSocket rejetée : token JWT invalide");
+                throw new MessageDeliveryException(message, "Token JWT invalide");
+            }
+
+            String username = jwtUtils.getUsernameFromJwtToken(token);
+            UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+            UsernamePasswordAuthenticationToken authentication =
+                    new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
+
+            accessor.setUser(authentication);
+            log.debug("WebSocket user connecté: {}", username);
+        } else if (StompCommand.SUBSCRIBE.equals(command)) {
+            String destination = accessor.getDestination();
+            if (destination != null && destination.startsWith("/topic/stats/")) {
+                String targetUsername = destination.substring("/topic/stats/".length());
+                Principal user = accessor.getUser();
+                if (user == null || !targetUsername.equals(user.getName())) {
+                    log.warn("Souscription WebSocket refusée vers {} pour l'utilisateur {}",
+                            destination, user != null ? user.getName() : "anonyme");
+                    throw new AccessDeniedException("Accès refusé aux statistiques privées d'un autre utilisateur");
                 }
             }
         }

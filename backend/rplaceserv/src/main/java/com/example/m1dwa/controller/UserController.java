@@ -38,12 +38,18 @@ public class UserController {
             return ResponseEntity.status(404).body("Utilisateur non trouvé");
         }
 
-        if (updateDTO.password() != null && !updateDTO.password().isEmpty()
-                && !updateDTO.password().equals("********")) {
+        if (updateDTO.password() != null && !updateDTO.password().isBlank()) {
+            if (updateDTO.currentPassword() == null || updateDTO.currentPassword().isBlank()
+                    || !passwordEncoder.matches(updateDTO.currentPassword(), user.getPassword())) {
+                return ResponseEntity.status(400).body("Mot de passe actuel requis ou incorrect");
+            }
             user.setPassword(passwordEncoder.encode(updateDTO.password()));
         }
+        if (updateDTO.age() <= 0 || updateDTO.country() == null || updateDTO.country().isBlank()) {
+            return ResponseEntity.status(400).body("Âge et pays valides requis");
+        }
         user.setAge(updateDTO.age());
-        user.setCountry(updateDTO.country());
+        user.setCountry(updateDTO.country().trim());
         userRepository.save(user);
         return ResponseEntity.ok("Profil mis à jour avec succès");
     }

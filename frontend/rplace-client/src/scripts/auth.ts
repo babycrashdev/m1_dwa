@@ -14,6 +14,7 @@ export function useAuth() {
 
   const user = reactive({
     username: '',
+    currentPassword: '',
     password: '',
     age: null as number | null,
     country: '',
@@ -31,7 +32,12 @@ export function useAuth() {
     const endpoint = mode.value === 'login' ? '/api/auth/login' : '/api/auth/register';
     const payload = mode.value === 'login'
       ? { username: user.username, password: user.password }
-      : { ...user };
+      : {
+          username: user.username,
+          password: user.password,
+          age: user.age,
+          country: user.country
+        };
 
     try {
       const response = await axios.post(`${API_URL}${endpoint}`, payload);
@@ -93,18 +99,26 @@ export function useAuth() {
 
       user.age = response.data.age;
       user.country = response.data.country;
-      user.password = '********';
+      user.currentPassword = '';
+      user.password = '';
     } catch (error) {
       console.error("Erreur refresh profil:", error);
     }
   };
 
   const handleUpdate = async (onSuccess?: () => void) => {
+    if (user.password && !user.currentPassword) {
+      message.value = "Veuillez saisir votre mot de passe actuel pour changer de mot de passe.";
+      messageType.value = 'error';
+      return;
+    }
+
     loading.value = true;
     message.value = '';
     try {
       await axios.put(`${API_URL}/api/user/profile`, {
-        password: user.password,
+        currentPassword: user.currentPassword || null,
+        password: user.password || null,
         age: user.age,
         country: user.country
       }, {

@@ -98,12 +98,11 @@ export const useRPlaceStore = defineStore('rplace', {
 
     connectWebSocket() {
       const authStore = useAuthStore();
-      if (this.stompClient) return;
+      if (this.stompClient || !authStore.token) return;
 
-      const connectHeaders: Record<string, string> = {};
-      if (authStore.token) {
-        connectHeaders['Authorization'] = `Bearer ${authStore.token}`;
-      }
+      const connectHeaders: Record<string, string> = {
+        Authorization: `Bearer ${authStore.token}`
+      };
 
       const serverStore = useServerStore();
 

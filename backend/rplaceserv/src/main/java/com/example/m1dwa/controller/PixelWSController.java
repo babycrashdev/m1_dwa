@@ -26,6 +26,9 @@ public class PixelWSController {
             return null; 
         }
 
+        if (request == null) {
+            return null;
+        }
         String username = authentication.getName();
         return pixelService.placePixel(request, username);
     }
@@ -34,6 +37,9 @@ public class PixelWSController {
     public void handlePlaceBrush(java.util.List<PlacePixelRequest> requests, Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()) {
             log.error("Utilisateur non authentifié");
+            return;
+        }
+        if (requests == null || requests.isEmpty()) {
             return;
         }
 
