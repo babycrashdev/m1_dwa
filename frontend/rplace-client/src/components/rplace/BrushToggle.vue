@@ -18,7 +18,7 @@
 </template>
 
 <script setup lang="ts">
-import { useBrushToggle } from '../../scripts/rplace/brushToggle.ts';
+import { useBrushToggle } from '../../scripts/rplace/brushToggle';
 
 const { isActive, toggle } = useBrushToggle('square');
 </script>

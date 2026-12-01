@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "slots", uniqueConstraints = {
-    @UniqueConstraint(columnNames = {"user_id", "slotIndex"})
+    @UniqueConstraint(columnNames = {"user_id", "slot_index"})
 })
 @Data
 @NoArgsConstructor
@@ -29,7 +29,7 @@ public class Slot {
     @JsonIgnore
     private User user;
 
-    @Column(nullable = false)
+    @Column(name = "slot_index", nullable = false)
     private int slotIndex;
 
     @Column(nullable = false)

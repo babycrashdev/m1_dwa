@@ -13,7 +13,6 @@ import com.example.m1dwa.repository.WalletRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -31,6 +30,7 @@ public class SlotService {
     private final UpgradeRepository upgradeRepository;
     private final GameConfigService gameConfigService;
     private final ScoreboardService scoreboardService;
+    private final UserStatsService userStatsService;
 
     @Transactional
     public List<Slot> getSlots(String username) {
@@ -38,30 +38,32 @@ public class SlotService {
         List<Slot> slots = slotRepository.findByUserOrderBySlotIndexAsc(user);
         
         if (slots.isEmpty()) {
-            initializeSlotsForUser(user);
+            ensureSlotsInitialized(user);
             slots = slotRepository.findByUserOrderBySlotIndexAsc(user);
         }
         
         return slots;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public void initializeSlotsForUser(User user) {
+        ensureSlotsInitialized(user);
+    }
+
+    private void ensureSlotsInitialized(User user) {
         List<Slot> existing = slotRepository.findByUserOrderBySlotIndexAsc(user);
         if (!existing.isEmpty()) return;
 
         int maxSlots = gameConfigService.getClickerConfig().getMaxSlots();
+        List<Slot> toSave = new ArrayList<>(maxSlots);
         for (int i = 0; i < maxSlots; i++) {
             Slot slot = new Slot();
             slot.setUser(user);
             slot.setSlotIndex(i);
             slot.setUnlocked(gameConfigService.getClickerConfig().isFirstSlotFree() && i == 0);
-            try {
-                slotRepository.saveAndFlush(slot);
-            } catch (Exception e) {
-                log.debug("Le slot {} existe déjà pour {}", i, user.getUsername());
-            }
+            toSave.add(slot);
         }
+        slotRepository.saveAllAndFlush(toSave);
     }
 
     @Transactional
@@ -98,6 +100,7 @@ public class SlotService {
         target.setUnlocked(true);
         target.setLastAutoBonusAt(LocalDateTime.now());
         slotRepository.save(target);
+        userStatsService.addMoneySpent(user, price);
         scoreboardService.pushScoreboard();
 
         log.info("{} a débloqué le slot {} pour {}", username, slotIndex, price);
@@ -107,6 +110,10 @@ public class SlotService {
     @Transactional
     /* Utilistaion de l'IA pour l'aide à la realisation et surtout le debbugage */
     public List<Slot> placeBuilding(String username, int slotIndex, String buildingType) {
+        if (buildingType == null || buildingType.isBlank()) {
+            throw new IllegalArgumentException("Type de bâtiment requis");
+        }
+        String normalizedType = buildingType.trim().toUpperCase();
         User user = userRepository.findByUsername(username).orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
 
         Slot slot = slotRepository.findByUserAndSlotIndex(user, slotIndex).orElseThrow(() -> new RuntimeException("Slot non trouvé"));
@@ -115,19 +122,19 @@ public class SlotService {
             throw new RuntimeException("Le slot est verrouillé");
         }
 
-        Upgrade upgrade = upgradeRepository.findFirstByUserAndType(user, buildingType.toUpperCase())
+        Upgrade upgrade = upgradeRepository.findFirstByUserAndType(user, normalizedType)
                 .orElseThrow(() -> new RuntimeException("Bâtiment non débloqué : " + buildingType));
         
         if (upgrade.getLevel() <= 0) {
             throw new RuntimeException("Bâtiment non débloqué : niveau requis");
         }
 
-        slot.setBuildingType(buildingType.toUpperCase());
+        slot.setBuildingType(normalizedType);
         
         LocalDateTime now = LocalDateTime.now();
         slot.setLastAutoBonusAt(now);
         
-        var config = gameConfigService.getUpgrades().get(buildingType.toUpperCase());
+        var config = gameConfigService.getUpgrades().get(normalizedType);
         if (config != null && config.getBoosts() != null) {
             long durationMs = config.getBoosts().getDurationMs();
             slot.setLastBoostAt(now.minus(java.time.Duration.ofMillis(durationMs + 1000)));

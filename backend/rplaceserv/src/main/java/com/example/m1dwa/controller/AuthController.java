@@ -5,6 +5,8 @@ Debug en partie par IA*/
 package com.example.m1dwa.controller;
 
 import com.example.m1dwa.config.JwtUtils;
+import com.example.m1dwa.dto.LoginRequest;
+import com.example.m1dwa.dto.RegisterRequest;
 import com.example.m1dwa.model.User;
 import com.example.m1dwa.model.Wallet;
 import com.example.m1dwa.model.UserStats;
@@ -21,6 +23,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -53,24 +56,28 @@ public class AuthController {
     private UserStatsRepository userStatsRepository;
 
     @PostMapping("/login")
-    public ResponseEntity<?> authenticateUser(@RequestBody User loginRequest) {
-        logger.info("Tentative de connexion pour l'utilisateur: {}", loginRequest.getUsername());
+    public ResponseEntity<?> authenticateUser(@RequestBody LoginRequest loginRequest) {
+        if (loginRequest == null || loginRequest.username() == null || loginRequest.username().isBlank()
+                || loginRequest.password() == null || loginRequest.password().isBlank()) {
+            return ResponseEntity.status(400).body("Nom d'utilisateur et mot de passe requis");
+        }
+        logger.info("Tentative de connexion pour l'utilisateur: {}", loginRequest.username());
         
         try {
             Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(loginRequest.getUsername(), loginRequest.getPassword()));
+                new UsernamePasswordAuthenticationToken(loginRequest.username(), loginRequest.password()));
 
             SecurityContextHolder.getContext().setAuthentication(authentication);
-            String jwt = jwtUtils.generateJwtToken(loginRequest.getUsername());
+            String jwt = jwtUtils.generateJwtToken(loginRequest.username());
             
-            User user = userRepository.findByUsername(loginRequest.getUsername()).get();
+            User user = userRepository.findByUsername(loginRequest.username()).get();
             
-            logger.info("Connexion réussie pour: {}", loginRequest.getUsername());
+            logger.info("Connexion réussie pour: {}", loginRequest.username());
             return ResponseEntity.ok(Map.of(
                 "token", jwt,
                 "username", user.getUsername(),
                 "age", user.getAge(),
-                "country", user.getCountry()
+                "country", user.getCountry() != null ? user.getCountry() : ""
             ));
         } catch (Exception e) {
             logger.warn("Échec de connexion : {}", e.getMessage());
@@ -79,15 +86,29 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<?> registerUser(@RequestBody User user) {
-        logger.info("Inscription de l'utilisateur: {}", user.getUsername());
+    @Transactional
+    public ResponseEntity<?> registerUser(@RequestBody RegisterRequest registerRequest) {
+        if (registerRequest == null
+                || registerRequest.username() == null || registerRequest.username().isBlank()
+                || registerRequest.password() == null || registerRequest.password().isBlank()
+                || registerRequest.country() == null || registerRequest.country().isBlank()
+                || registerRequest.age() <= 0 || registerRequest.age() > 150) {
+            return ResponseEntity.status(400).body("Champs d'inscription invalides");
+        }
+
+        String username = registerRequest.username().trim();
+        logger.info("Inscription de l'utilisateur: {}", username);
         
-        if (userRepository.findByUsername(user.getUsername()).isPresent()) {
-            logger.warn("Échec d'inscription : Pseudo {} déjà utilisé", user.getUsername());
+        if (userRepository.findByUsername(username).isPresent()) {
+            logger.warn("Échec d'inscription : Pseudo {} déjà utilisé", username);
             return ResponseEntity.status(400).body("Ce pseudo est déjà pris");
         }
 
-        user.setPassword(encoder.encode(user.getPassword()));
+        User user = new User();
+        user.setUsername(username);
+        user.setPassword(encoder.encode(registerRequest.password()));
+        user.setAge(registerRequest.age());
+        user.setCountry(registerRequest.country().trim());
         userRepository.save(user);
         
         Wallet wallet = new Wallet();
@@ -100,7 +121,7 @@ public class AuthController {
 
         slotService.initializeSlotsForUser(user);
         
-        logger.info("Utilisateur {} enregistré avec succès", user.getUsername());
+        logger.info("Utilisateur {} enregistré avec succès", username);
         return ResponseEntity.ok("Inscription réussie, vous pouvez vous connecter.");
     }
 }

@@ -4,6 +4,7 @@ import { ref } from 'vue';
 import axios from 'axios';
 import { useAuthStore } from './auth';
 import { useRPlaceStore } from './rplace';
+import { API_URL } from '../config/env';
 
 export interface UserStats {
     totalPixelsPlaced: number;
@@ -32,7 +33,7 @@ export const useStatsStore = defineStore('stats', () => {
         isLoading.value = true;
         try {
             const response = await axios.get(
-                `${import.meta.env.VITE_API_URL}/api/user/${authStore.user.username}/stats`,
+                `${API_URL}/api/user/${authStore.user.username}/stats`,
                 { headers: { Authorization: `Bearer ${authStore.token}` } }
             );
             myStats.value = response.data;
@@ -50,7 +51,7 @@ export const useStatsStore = defineStore('stats', () => {
                 headers.Authorization = `Bearer ${authStore.token}`;
             }
             const response = await axios.get(
-                `${import.meta.env.VITE_API_URL}/api/user/${username}/stats`,
+                `${API_URL}/api/user/${username}/stats`,
                 { headers }
             );
             return response.data;

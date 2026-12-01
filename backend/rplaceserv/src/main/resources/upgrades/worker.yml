@@ -1,6 +1,6 @@
 worker:
   category: WORKER
-  basePrice: 0
+  basePrice: 15
   priceMultiplier: 1.15
   baseIntervalMs: 4000
   baseProduction: 1

@@ -1,6 +1,8 @@
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
+import { storeToRefs } from 'pinia';
 import { useAuthStore } from '../../stores/auth';
-import { useApp } from '../app';
+import { useAppStore } from '../../stores/app';
+import { useGameStore } from '../../stores/clicker/game';
 import { useScoreboardStore, type ScoreboardEntry } from '../../stores/rplace/scoreboard';
 import { useRPlaceStore } from '../../stores/rplace';
 import { formatNumber } from './formatNumber';
@@ -8,9 +10,15 @@ import { formatTime } from './formatTime';
 
 export function useProfileLogic() {
     const authStore = useAuthStore();
+    const appStore = useAppStore();
+    const gameStore = useGameStore();
     const scoreboardStore = useScoreboardStore();
     const rplaceStore = useRPlaceStore();
-    const { showAuth, toggleAuth, currentView } = useApp();
+    const { showAuth, currentView } = storeToRefs(appStore);
+
+    const toggleAuth = () => {
+        showAuth.value = !showAuth.value;
+    };
 
     const scoreboardEntry = computed(() => {
         if (!authStore.isAuthenticated || !authStore.user) return null;
@@ -18,12 +26,18 @@ export function useProfileLogic() {
     });
 
     const profileData = computed<Partial<ScoreboardEntry>>(() => {
-        if (scoreboardEntry.value) return scoreboardEntry.value;
+        const currentMoney = gameStore.money;
+        if (scoreboardEntry.value) {
+            return {
+                ...scoreboardEntry.value,
+                moneys: currentMoney
+            };
+        }
         
         return {
             username: authStore.user?.username || 'Invité',
             country: authStore.user?.country || 'FR',
-            moneys: 0,
+            moneys: currentMoney,
             totalPixels: 0,
             pixelRecord: 0,
             passiveIncome: 0,

@@ -21,11 +21,23 @@
           <div class="profile-details-form">
             <div class="form-group">
               <div class="input-wrapper">
+                <input
+                  type="password"
+                  v-model="user.currentPassword"
+                  placeholder="Mot de passe actuel (si changement)"
+                />
+                <span class="input-icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                </span>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <div class="input-wrapper">
                 <input 
                   type="password" 
                   v-model="user.password" 
-                  placeholder="Nouveau mot de passe" 
-                  @focus="user.password === '********' && (user.password = '')" 
+                  placeholder="Nouveau mot de passe (optionnel)" 
                 />
                 <span class="input-icon">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>

@@ -17,6 +17,7 @@ public class ColorService {
     private final UserRepository userRepository;
     private final ColorRepository colorRepository;
     private final UserStatsService userStatsService;
+    private final ScoreboardService scoreboardService;
 
     private static final long COLOR_PRICE = 500;
 
@@ -24,7 +25,10 @@ public class ColorService {
 
     @Transactional
     public String buyColor(String username, String colorHex) {
-        String hex = colorHex.toUpperCase();
+        if (colorHex == null || colorHex.isBlank()) {
+            return "Couleur invalide";
+        }
+        String hex = colorHex.trim().toUpperCase();
 
         if (!ALLOWED_PASTELS.contains(hex)) {
             return "Couleur non disponible à l'achat";
@@ -43,9 +47,9 @@ public class ColorService {
             return "Solde insuffisant !";
         }
 
-
         colorRepository.save(new Color(user, hex));
         userStatsService.addMoneySpent(user, COLOR_PRICE);
+        scoreboardService.pushScoreboard();
 
         return "Achat réussi !";
     }

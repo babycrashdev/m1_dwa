@@ -15,6 +15,7 @@ export const useDeliveryStore = defineStore('delivery', () => {
     const upgradeStore = useUpgradeStore();
     
     const activeDeliveries = ref<Delivery[]>([]);
+    const timeoutIds = new Map<number, number>();
 
     /* Aider par l'IA pour structurer et faire fonctionner correctement */
     function startDelivery(weight: number) {
@@ -35,13 +36,20 @@ export const useDeliveryStore = defineStore('delivery', () => {
         activeDeliveries.value.push(newDelivery);
         console.log(`[Clicker] Drone lance poids: ${newDelivery.weight}`);
 
-        setTimeout(() => {
+        const timerId = window.setTimeout(() => {
             completeDelivery(id);
         }, 10000);
+        timeoutIds.set(id, timerId);
     }
 
     /* Aider par l'IA pour structurer et faire fonctionner correctement */
     function completeDelivery(id: number) {
+        const timerId = timeoutIds.get(id);
+        if (timerId !== undefined) {
+            window.clearTimeout(timerId);
+            timeoutIds.delete(id);
+        }
+
         const index = activeDeliveries.value.findIndex(d => d.id === id);
         if (index !== -1) {
             const delivery = activeDeliveries.value[index];
@@ -64,10 +72,17 @@ export const useDeliveryStore = defineStore('delivery', () => {
         }
     }
 
+    function reset() {
+        timeoutIds.forEach(timerId => window.clearTimeout(timerId));
+        timeoutIds.clear();
+        activeDeliveries.value = [];
+    }
+
     return {
         activeDeliveries,
         startDelivery,
         completeDelivery,
-        addParcelToDelivery
+        addParcelToDelivery,
+        reset
     };
 });

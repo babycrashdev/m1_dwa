@@ -6,6 +6,7 @@ import { useAuthStore } from '../auth';
 import { useGameStore } from './game';
 import { useDeliveryStore } from './deliveryStore';
 import { useMapStore, type SlotDTO } from './mapStore';
+import { API_URL } from '../../config/env';
 
 export interface SubUpgradeConfig {
     basePrice: number;
@@ -68,6 +69,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
 
     let tickerInterval: number | null = null;
     const TICK_RATE_MS = 50;
+    const spawningSlots = new Set<number>();
 
     function getWorkerInterval(id: string): number {
         const upperId = id.toUpperCase();
@@ -198,7 +200,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
 
     async function fetchConfig() {
         try {
-            const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/config/clicker`);
+            const response = await axios.get(`${API_URL}/api/config/clicker`);
             config.value = response.data;
             console.log("[UpgradeStore] Config chargée:", config.value);
         } catch (error) {
@@ -210,7 +212,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
         if (!authStore.token || loadingState.value) return;
         loadingState.value = true;
         try {
-            const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/clicker/state`, {
+            const response = await axios.get(`${API_URL}/api/user/clicker/state`, {
                 headers: { Authorization: `Bearer ${authStore.token}` }
             });
             gameStore.money = response.data.balance;
@@ -226,7 +228,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
     async function buyUpgrade(type: string, subType: string = 'main') {
         if (!authStore.token) return;
         try {
-            const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/user/clicker/upgrade`, 
+            const response = await axios.post(`${API_URL}/api/user/clicker/upgrade`, 
                 { type: type.toUpperCase(), subType },
                 { headers: { Authorization: `Bearer ${authStore.token}` } }
             );
@@ -292,10 +294,17 @@ export const useUpgradeStore = defineStore('upgrade', () => {
 
                 const slotKey = `slot_${slot.slotIndex}`;
 
-                if (slot.parcelPresent) return;
+                if (slot.parcelPresent || spawningSlots.has(slot.slotIndex)) return;
+
+                const triggerSpawn = (slotIdx: number) => {
+                    spawningSlots.add(slotIdx);
+                    Promise.resolve(mapStore.spawnParcel(slotIdx)).finally(() => {
+                        spawningSlots.delete(slotIdx);
+                    });
+                };
                 
                 if (isSlotBoostActive(slot)) {
-                    mapStore.spawnParcel(slot.slotIndex);
+                    triggerSpawn(slot.slotIndex);
                     autoBonusProgress.value[slotKey] = 0;
                     return;
                 }
@@ -307,7 +316,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
                 autoBonusProgress.value[slotKey] = Math.min(100, current + increment);
 
                 if (autoBonusProgress.value[slotKey] >= 100) {
-                    mapStore.spawnParcel(slot.slotIndex);
+                    triggerSpawn(slot.slotIndex);
                     autoBonusProgress.value[slotKey] = 0;
                 }
             });
@@ -340,6 +349,15 @@ export const useUpgradeStore = defineStore('upgrade', () => {
         return Math.max(0, nextAvailable - now);
     }
 
+    function reset() {
+        stopProductionLoop();
+        levels.value = {};
+        cycleProgress.value = {};
+        autoBonusProgress.value = {};
+        hasAutoBonusCharge.value = {};
+        spawningSlots.clear();
+    }
+
     return {
         config,
         levels,
@@ -366,6 +384,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
         activateBoost,
         activateAllBoosts,
         startProductionLoop,
-        stopProductionLoop
+        stopProductionLoop,
+        reset
     };
 });

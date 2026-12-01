@@ -29,7 +29,9 @@ public class ClickerController {
     public ResponseEntity<ClickerStateDTO> upgrade(
             @RequestBody Map<String, String> request,
             Authentication authentication) {
-        
+        if (request == null) {
+            throw new IllegalArgumentException("Requête invalide");
+        }
         String type = request.get("type");
         String subType = request.get("subType");
         
@@ -40,7 +42,9 @@ public class ClickerController {
     public ResponseEntity<?> syncMoneys(
             @RequestBody ClickerSyncRequest request,
             Authentication authentication) {
-        
+        if (request == null || request.amount() < 0 || request.clicks() < 0 || request.parcels() < 0) {
+            return ResponseEntity.badRequest().body("Les valeurs négatives sont interdites");
+        }
         if (request.amount() > 0 || request.clicks() > 0 || request.parcels() > 0) {
             clickerService.syncMoneys(authentication.getName(), request);
         }

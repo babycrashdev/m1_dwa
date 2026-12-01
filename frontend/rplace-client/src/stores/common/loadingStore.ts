@@ -2,6 +2,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import axios from 'axios';
+import { API_URL } from '../../config/env';
 
 export interface GameTip {
     id: number;
@@ -17,7 +18,7 @@ export const useLoadingStore = defineStore('loading', () => {
 
     const fetchTips = async () => {
         try {
-            const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/config/tips`);
+            const response = await axios.get(`${API_URL}/api/config/tips`);
             tips.value = response.data.tips;
             if (response.data.defaultTime) {
                 minLoadingTime.value = response.data.defaultTime;

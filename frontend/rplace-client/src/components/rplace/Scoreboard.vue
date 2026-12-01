@@ -112,7 +112,7 @@
 
 <script setup lang="ts">
 import { inject } from 'vue';
-import { useScoreboardLogic } from '../../scripts/rplace/scoreboard.ts';
+import { useScoreboardLogic } from '../../scripts/rplace/scoreboard';
 
 const openStats = inject('openStats') as (username: string) => void;
 

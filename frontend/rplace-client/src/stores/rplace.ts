@@ -2,13 +2,17 @@
 import { defineStore } from 'pinia';
 import { Client } from '@stomp/stompjs';
 import axios from 'axios';
+import { useAppStore } from './app';
 import { useAuthStore } from './auth';
 import { useGameStore } from './clicker/game';
 import { useServerStore } from './common/serverStore';
 import { useScoreboardStore } from './rplace/scoreboard';
 import { useStatsStore } from './stats';
+import { API_URL, WS_URL } from '../config/env';
  
 let soldeTimer: any = null;
+let configPromise: Promise<void> | null = null;
+let isIntentionalDisconnect = false;
 
 export interface PixelData {
   x: number;
@@ -46,26 +50,34 @@ export const useRPlaceStore = defineStore('rplace', {
   actions: {
     async fetchConfig() {
       if (this.gridSize > 0) return;
-      try {
-        const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/config/rplace`);
-        this.gridSize = response.data.gridSize;
-        this.pixels = Array.from({ length: this.gridSize * this.gridSize }, (_, i) => ({
-          x: i % this.gridSize,
-          y: Math.floor(i / this.gridSize),
-          color: '#FFFFFF',
-          price: this.initialPrice
-        }));
-        console.log(`Configuration récupérée : Grille de ${this.gridSize}x${this.gridSize}`);
-      } catch (error) {
-        console.error('Impossible de récupérer la config r/place', error);
-        this.gridSize = 100;
-        this.pixels = Array.from({ length: 100 * 100 }, (_, i) => ({
-          x: i % 100,
-          y: Math.floor(i / 100),
-          color: '#FFFFFF',
-          price: 10
-        }));
-      }
+      if (configPromise) return configPromise;
+
+      configPromise = (async () => {
+        try {
+          const response = await axios.get(`${API_URL}/api/config/rplace`);
+          this.gridSize = response.data.gridSize;
+          this.pixels = Array.from({ length: this.gridSize * this.gridSize }, (_, i) => ({
+            x: i % this.gridSize,
+            y: Math.floor(i / this.gridSize),
+            color: '#FFFFFF',
+            price: this.initialPrice
+          }));
+          console.log(`Configuration récupérée : Grille de ${this.gridSize}x${this.gridSize}`);
+        } catch (error) {
+          console.error('Impossible de récupérer la config r/place', error);
+          this.gridSize = 100;
+          this.pixels = Array.from({ length: 100 * 100 }, (_, i) => ({
+            x: i % 100,
+            y: Math.floor(i / 100),
+            color: '#FFFFFF',
+            price: 10
+          }));
+        }
+      })().finally(() => {
+        configPromise = null;
+      });
+
+      return configPromise;
     },
 
     async fetchInitialBoard() {
@@ -73,7 +85,7 @@ export const useRPlaceStore = defineStore('rplace', {
       if (this.gridSize === 0) await this.fetchConfig();
 
       try {
-        const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/pixels`);
+        const response = await axios.get(`${API_URL}/api/pixels`);
         if (Array.isArray(response.data)) {
           response.data.forEach((pixel: any) => {
             const index = pixel.y * this.gridSize + pixel.x;
@@ -97,19 +109,22 @@ export const useRPlaceStore = defineStore('rplace', {
 
     connectWebSocket() {
       const authStore = useAuthStore();
-      if (this.stompClient) return;
+      if (this.stompClient || !authStore.token) return;
 
-      const connectHeaders: Record<string, string> = {};
-      if (authStore.token) {
-        connectHeaders['Authorization'] = `Bearer ${authStore.token}`;
-      }
+      isIntentionalDisconnect = false;
+      let hasConnected = false;
+
+      const connectHeaders: Record<string, string> = {
+        Authorization: `Bearer ${authStore.token}`
+      };
 
       const serverStore = useServerStore();
 
       this.stompClient = new Client({
-        brokerURL: import.meta.env.VITE_WS_URL,
+        brokerURL: WS_URL,
         connectHeaders: connectHeaders,
         onConnect: () => {
+          hasConnected = true;
           console.log(authStore.token ? 'Connecté au WebSocket (Authentifié)' : 'Connecté au WebSocket (Anonyme)');
           serverStore.reportSuccess();
           this.stompClient?.subscribe('/topic/board', (message) => {
@@ -138,10 +153,16 @@ export const useRPlaceStore = defineStore('rplace', {
         },
         onStompError: (frame) => {
           console.error('[ServerSecurity] Erreur STOMP', frame);
-          serverStore.reportFailure();
+          if (!hasConnected) {
+            this.disconnectWebSocket();
+            if (authStore.isAuthenticated) {
+              authStore.logout();
+              useAppStore().showAuth = true;
+            }
+          }
         },
         onWebSocketClose: () => {
-          if (serverStore.isOnline) {
+          if (!isIntentionalDisconnect && serverStore.isOnline) {
             console.warn('[ServerSecurity] WebSocket fermé');
             serverStore.reportFailure();
           }
@@ -152,6 +173,7 @@ export const useRPlaceStore = defineStore('rplace', {
     },
 
     disconnectWebSocket() {
+      isIntentionalDisconnect = true;
       if (this.stompClient) {
         this.stompClient.deactivate();
         this.stompClient = null;
@@ -225,7 +247,7 @@ export const useRPlaceStore = defineStore('rplace', {
       const authStore = useAuthStore();
       if (!authStore.isAuthenticated) return;
       try {
-        const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/rplace/colors/owned`, {
+        const response = await axios.get(`${API_URL}/api/user/rplace/colors/owned`, {
           headers: { Authorization: `Bearer ${authStore.token}` }
         });
         this.ownedColors = response.data;
@@ -238,7 +260,7 @@ export const useRPlaceStore = defineStore('rplace', {
       const authStore = useAuthStore();
       const gameStore = useGameStore();
       try {
-        await axios.post(`${import.meta.env.VITE_API_URL}/api/user/rplace/colors/buy`,
+        await axios.post(`${API_URL}/api/user/rplace/colors/buy`,
           { color },
           { headers: { Authorization: `Bearer ${authStore.token}` } }
         );

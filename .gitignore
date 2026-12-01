@@ -23,5 +23,8 @@ node_modules/
 .env
 .antigravity/logs/
 
+# Cloudflare
+.wrangler/
+
 # BDD
 rplacedb/

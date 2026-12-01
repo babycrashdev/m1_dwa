@@ -20,11 +20,13 @@ body {
 
 @keyframes slideInRight {
   from {
-    transform: translateX(50px) opacity(0);
+    transform: translateX(50px);
+    opacity: 0;
   }
 
   to {
-    transform: translateX(0) opacity(1);
+    transform: translateX(0);
+    opacity: 1;
   }
 }
 

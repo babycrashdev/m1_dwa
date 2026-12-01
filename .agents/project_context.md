@@ -1,6 +1,6 @@
 # Contexte Technique de Référence — `m1_dwa` (*RplaceClicker*)
 
-> **Dernière mise à jour** : `2026-11-29` (CI GitHub Actions & gouvernance `.github/` ajoutées ; baseline initiale `2026-11-20` sur `main` @ `3e9e678`).
+> **Dernière mise à jour** : `2026-12-01` (Branche `deploy` depuis `dev_damien` : configuration Cloudflare Workers Static Assets `rplace.babycrash.fr`, job CI `deploy-frontend`, documentation Cloudflare Tunnel `api-rplace.babycrash.fr`, `EN ATTENTE DNS`).
 
 ---
 
@@ -9,7 +9,7 @@
 | Propriété | Valeur vérifiée | Preuve / Source |
 |---|---|---|
 | Dépôt distant (`origin`) | `https://github.com/babycrashdev/m1_dwa.git` (fetch/push) | `git remote -v` |
-| Workflow CI GitHub | `CI` (`push`/`pull_request` sur `main` : `backend` Java 17 / `mvn -B verify` + `frontend` Node 22 / `type-check` + `build-only`) ; `GitlabAutoPush.yml` supprimé le `2026-11-29` | `.github/workflows/ci.yml` |
+| Workflow CI GitHub | `CI` (`push`/`pull_request` sur `main` : `backend` Java 17 / `mvn -B verify` + `frontend` Node 22 / `type-check` + `build-only` + `deploy-frontend` sur `push` `main` via `cloudflare/wrangler-action@v3`) ; `GitlabAutoPush.yml` supprimé le `2026-11-29` | `.github/workflows/ci.yml` |
 | Branche de référence | `main` (synchronisée avec `origin/main` et `origin/HEAD`) | `git status --short --branch` |
 | Commit de référence (`HEAD`) | `3e9e678575fc06124ce142882eeb47987f428a2d` (`3e9e678`) | `git show -s HEAD` |
 | Date & Auteur `HEAD` | `2026-05-18 01:04:50 +0200` — `Damien <babycrash.dev@gmail.com>` | `git show -s HEAD` |
@@ -41,8 +41,9 @@
 | Web & Sécurité | `spring-boot-starter-web`, `spring-boot-starter-security` (`6.2.2`), `spring-boot-starter-websocket` (STOMP) | `pom.xml:24-27,33-36,47-50` |
 | JWT | `io.jsonwebtoken:jjwt-{api,impl,jackson}:0.12.5` | `pom.xml:51-67` |
 | Outils & Config | `org.projectlombok:lombok` (`1.18.30`, `optional=true`), `SnakeYAML 2.2`, `Jackson 2.15.4`, `Logback 1.4.14` | `pom.xml:42-46,72-96`, `mvn dependency:tree` |
-| Test | `spring-boot-starter-test` (`JUnit 5.10.2`, `Mockito 5.7.0`, `AssertJ 3.24.2`) — **aucun fichier de test (`src/test/` inexistant)** | `pom.xml:37-41` |
-| Absents notables | `spring-boot-starter-validation`, `spring-boot-starter-actuator`, Flyway/Liquibase, H2, OpenAPI/Swagger | `pom.xml` |
+| Test | `spring-boot-starter-test` (`JUnit 5.10.2`, `Mockito 5.7.0`, `AssertJ 3.24.2`) — **4 classes / 21 tests** (`AuthSecurityTest`, `ClickerAntiCheatTest`, `PixelSecurityTest`, `WebSocketSecurityTest`) | `pom.xml:37-41`, `src/test/java/com/example/m1dwa/` |
+| Actuator | `spring-boot-starter-actuator` (`GET /actuator/health` public, `show-details=never`) | `pom.xml`, `application.properties`, `SecurityConfig.java` |
+| Absents notables | `spring-boot-starter-validation`, Flyway/Liquibase, H2, OpenAPI/Swagger | `pom.xml` |
 
 ### 2.2 Frontend (`frontend/rplace-client/package.json` & `package-lock.json`)
 
@@ -60,10 +61,10 @@
 
 | Composant | Configuration vérifiée | Référence |
 |---|---|---|
-| Base de données | Image `mariadb:latest` (`container_name: rplaceclicker_db`, `restart: always`), volume `rplace_db_data:/var/lib/mysql` | `backend/docker-compose.yml:3-16,40` |
-| Serveur Backend | Image `eclipse-temurin:17-jre-jammy` (`container_name: rplaceclicker_server`), bind-mount `./rplaceserv/target/m1dwa-server-0.2.0.jar:/app/app.jar`, **`env_file: .env`** | `backend/docker-compose.yml:18-37` |
-| `Dockerfile` existant | `backend/rplaceserv/Dockerfile` (`FROM docker.io/eclipse-temurin:17-jre-jammy`, `COPY ./target/*.jar app.jar`) — **non utilisé par `docker-compose.yml`** | `backend/rplaceserv/Dockerfile:1-5` |
-| Outils locaux Docker | `Docker 29.8.2`, `Docker Compose v5.5.1` (CLI présents, **daemon Docker arrêté** lors de l'audit) | `docker --version`, `docker compose version`, `docker info` |
+| Base de données | Image `mariadb:11.4` (`container_name: rplaceclicker_db`, `restart: unless-stopped`, `healthcheck.sh`, port `"127.0.0.1:3306:3306"`), volume `rplace_db_data:/var/lib/mysql` | `backend/docker-compose.yml` |
+| Serveur Backend | Build multi-stage `build: ./rplaceserv` (`container_name: rplaceclicker_serv`, `restart: unless-stopped`, `depends_on: database: service_healthy`), variables injectées explicitement (sans `env_file`) | `backend/docker-compose.yml`, `backend/rplaceserv/Dockerfile` |
+| `Dockerfile` | Multi-stage `maven:3.9.9-eclipse-temurin-17` -> `eclipse-temurin:17-jre-jammy` avec utilisateur non-root `appuser` | `backend/rplaceserv/Dockerfile` |
+| Outils locaux Docker | Docker Desktop `29.1.3` / Compose `v2.40.3` actif ; build `backend-server` et test isolé `mariadb:11.4` validés le `2026-12-01` | `docker info`, `docker compose build` |
 
 ---
 
@@ -174,29 +175,47 @@ m1_dwa/
 | `DB_USER` | `user` (`:9`) | `MARIADB_USER` & `SPRING_DATASOURCE_USERNAME` (`:9,29`) | `user` (`application.properties:3`) |
 | `DB_PASSWORD` | `user` (`:12`) | `MARIADB_PASSWORD` & `SPRING_DATASOURCE_PASSWORD` (`:10,30`) | `user` (`application.properties:4`) |
 | `DB_URL` | `jdbc:mariadb://database:3306/rplacedb` (`:16`) | `SPRING_DATASOURCE_URL` (`:28`) | `jdbc:mariadb://localhost:3306/rplacedb` (`application.properties:2`) |
-| `JWT_SECRET` | `votre_super_cle_secrete_...` (`:22`) | `APP_JWT_SECRET` (`:33`) | `6XibCXmINtznZPzVklzlOXm134KruJJPye9KrYFtEbi` (`application.properties:23`) **[CRITIQUE]** |
+| `JWT_SECRET` | `votre_super_cle_secrete_...` (`:22`) | `APP_JWT_SECRET` (`:33`) | **Aucun fallback** (`application.properties:23` ; >= 32 octets requis au démarrage) |
 | `JWT_EXPIRATION` | `86400000` (`:25`) | `APP_JWT_EXPIRATION` (`:34`) | `86400000` (`application.properties:24`) |
+| `APP_CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | `app.cors.allowed-origins` | `http://localhost:5173,http://127.0.0.1:5173` |
+| `SPRING_JPA_SHOW_SQL` | — | `spring.jpa.show-sql` | `false` (`application.properties:9`) |
+| `SPRING_JPA_FORMAT_SQL` | — | `spring.jpa.properties.hibernate.format_sql` | `false` (`application.properties:10`) |
+| `APP_LOG_LEVEL` | — | Logger `com.example.m1dwa` (`logback-spring.xml`) | `INFO` (`logback-spring.xml:40`) |
 
 ### 6.2 Frontend (`frontend/rplace-client/.env.example` -> `.env` actuellement ABSENT)
 
-| Variable (`env.d.ts:3-6`) | Exemple (`.env.example:2,5`) | Usage & Risque |
+| Variable (`env.d.ts:3-6`) | Exemple (`.env.example:2,5`) | Usage & Fallback (`src/config/env.ts`) |
 |---|---|---|
-| `VITE_API_URL` | `http://localhost:8080` | Préfixe de tous les appels Axios REST (`src/stores/*`, `src/scripts/*`) — **aucun fallback** (`undefined/api/...` si absente au build). |
-| `VITE_WS_URL` | `ws://localhost:8080/ws` | `brokerURL` STOMP dans `src/stores/rplace.ts:110` — **aucun fallback** (`undefined` si absente au build). |
+| `VITE_API_URL` | `http://localhost:8080` | Préfixe des appels Axios REST — fallback dev `http://localhost:8080`, prod `window.location.origin`. |
+| `VITE_WS_URL` | `ws://localhost:8080/ws` | `brokerURL` STOMP dans `src/stores/rplace.ts` — fallback dev `ws://localhost:8080/ws`, prod `ws(s)://host/ws`. |
 
 ---
 
 ## 7. Commandes exactes de build, exécution et tests
 
-| Cible | Action | Commande exacte | Statut au `2026-11-20` & Notes |
+| Cible | Action | Commande exacte | Statut au `2026-12-01` & Notes |
 |---|---|---|---|
-| Backend | Compiler (+ test-compile) | `cd backend/rplaceserv && mvn test-compile` | **PASS** (exit `0`, 55 classes compilées release 17, 1 warning `unchecked` dans `GameConfigService.java`, 0 test). |
-| Backend | Lancer les tests | `cd backend/rplaceserv && mvn -B test` | **PASS à vide** (exit `0` — `No tests to run`, `src/test/` inexistant). |
-| Backend | Packager le JAR (requis par Compose) | `cd backend/rplaceserv && mvn clean package` | Génère `target/m1dwa-server-0.2.0.jar` monté par `backend/docker-compose.yml:25`. |
-| Infra | Lancer BDD + Backend Docker | `cp backend/.env.example backend/.env && cd backend && docker compose up -d` | **`NON VÉRIFIÉ`** (daemon Docker arrêté ; `docker compose config` échoue actuellement avec exit `1` car `backend/.env` absent). |
-| Frontend | Installer dépendances | `cd frontend/rplace-client && npm ci` | **`NON VÉRIFIÉ`** (`node_modules/` absent ; non exécuté car mode lecture seule). |
-| Frontend | Configurer env & dev server | `cp frontend/rplace-client/.env.example frontend/rplace-client/.env && cd frontend/rplace-client && npm run dev` | **`NON VÉRIFIÉ`** (port `5173`). |
-| Frontend | Vérifier types TS / Build prod | `cd frontend/rplace-client && npm run type-check` / `npm run build` | **`NON VÉRIFIÉ`** (`node_modules/` absent ; `build` exécute `run-p type-check build-only`). |
-| Frontend | Preview build | `cd frontend/rplace-client && npm run preview` | **`NON VÉRIFIÉ`**. |
+| Backend | Compiler (+ test-compile) | `cd backend/rplaceserv && mvn -B test-compile` (avec JDK 17) | **PASS** (exit `0`, 58 classes compilées release 17, 4 classes de test). |
+| Backend | Lancer les tests & verify | `cd backend/rplaceserv && mvn -B verify` (avec JDK 17) | **PASS** (exit `0` — `Tests run: 21, Failures: 0, Errors: 0, Skipped: 0`). |
+| Backend | Packager le JAR | `cd backend/rplaceserv && mvn clean package` | Inclus dans `mvn -B verify` et dans le `Dockerfile` multi-stage. |
+| Infra | Build & lancer BDD + Backend Docker | `cp backend/.env.example backend/.env && cd backend && docker compose up -d --build` | **PASS** (`docker compose build` et démarrage isolé contre `mariadb:11.4` validés le `2026-12-01`). |
+| Frontend | Installer dépendances | `cd frontend/rplace-client && npm ci` | **PASS** (exit `0`, 185 packages installés). |
+| Frontend | Configurer env & dev server | `cp frontend/rplace-client/.env.example frontend/rplace-client/.env && cd frontend/rplace-client && npm run dev` | Port `5173`. |
+| Frontend | Vérifier types TS / Build prod | `cd frontend/rplace-client && npm run type-check && npm run build` | **PASS** (exit `0`, 199 modules, 15 sprites `building/*.png` dans `dist/assets/`). |
+| Frontend | Preview build | `cd frontend/rplace-client && npm run preview` | Non exécuté localement. |
 | Lint / Tests Front | Lint ou tests unitaires/E2E | *(aucun script dans `package.json:6-12`)* | **Inexistant**. |
 | Scripts DB | Connexion / Diagramme ER | `backend/connectdb.sh` (`usql`) ; `backend/updateDiagramDB.sh` (`podman`) | **`NON VÉRIFIÉ`** (`usql` et `podman` absents sur l'hôte). |
+
+---
+
+## 8. Architecture de déploiement cible (Cloudflare Workers + Cloudflare Tunnel)
+
+> **Statut en ligne** : **`EN ATTENTE DNS (babycrash.fr Active sur Cloudflare)`** — toute la configuration et la CI/CD sont prêtes sur la branche `deploy` ; la validation en ligne reste à exécuter après activation de la zone DNS `babycrash.fr`.
+
+| Brique | Mécanisme | Configuration / Cible | Référence |
+|---|---|---|---|
+| **Frontend Prod** | Cloudflare Workers (**Static Assets**, `directory: "./dist"`, `not_found_handling: "single-page-application"`, `custom_domain: true`) | `https://rplace.babycrash.fr` | [`frontend/rplace-client/wrangler.jsonc`](file:///d:/Documents/BaByDev/m1/m1_dwa/frontend/rplace-client/wrangler.jsonc) |
+| **Déploiement continu** | Job `deploy-frontend` (`Deploy Frontend (Cloudflare Workers)`), `needs: [backend, frontend]`, `if: github.event_name == 'push' && github.ref == 'refs/heads/main'` | Build Vite (`VITE_API_URL=https://api-rplace.babycrash.fr/`, `VITE_WS_URL=wss://api-rplace.babycrash.fr/ws`) + `cloudflare/wrangler-action@v3` (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) | [`.github/workflows/ci.yml`](file:///d:/Documents/BaByDev/m1/m1_dwa/.github/workflows/ci.yml) |
+| **Backend local exposé** | Spring Boot sur `http://localhost:8080/` exposé par **Cloudflare Tunnel** (`cloudflared`) | `https://api-rplace.babycrash.fr` (REST + WebSocket natif `wss://api-rplace.babycrash.fr/ws`) | [`docs/DEPLOY_CLOUDFLARE.md`](file:///d:/Documents/BaByDev/m1/m1_dwa/docs/DEPLOY_CLOUDFLARE.md) |
+| **Variables Backend Prod** | `backend/.env` local (non commité, ignoré par `.gitignore:23`) | `APP_CORS_ALLOWED_ORIGINS=https://rplace.babycrash.fr,http://localhost:5173`, `DB_URL=jdbc:mariadb://185.207.226.14:3306/qliptx_babycras_db` | `.gitignore:23`, `backend/docker-compose.yml:29-36` |
+| **Exclusions Git** | Artefacts locaux Wrangler et secrets tunnel/env jamais versionnés | `.wrangler/` ignoré dans `.gitignore` et `frontend/rplace-client/.gitignore` ; `~/.cloudared/` hors dépôt | `.gitignore`, `frontend/rplace-client/.gitignore` |

@@ -60,16 +60,20 @@ public class ClickerService {
 
     @Transactional
     public ClickerStateDTO upgrade(String username, String upgradeType, String subType) {
+        if (upgradeType == null || upgradeType.isBlank() || subType == null || subType.isBlank()) {
+            throw new IllegalArgumentException("Type et sous-type d'upgrade requis");
+        }
+
         Wallet wallet = walletRepository.findByUserUsernameWithLock(username)
                 .orElseThrow(() -> new RuntimeException("Portefeuille non trouvé"));
         
         User user = wallet.getUser();
 
-        
-        UpgradeDefinition config = gameConfigService.getUpgrades().get(upgradeType.toUpperCase());
-        if (config == null) throw new RuntimeException("Type d'upgrade inconnu: " + upgradeType);
+        String normalizedType = upgradeType.trim().toUpperCase();
+        UpgradeDefinition config = gameConfigService.getUpgrades().get(normalizedType);
+        if (config == null) throw new IllegalArgumentException("Type d'upgrade inconnu: " + upgradeType);
 
-        Upgrade upgrade = getOrCreateUpgrade(user, upgradeType.toUpperCase());
+        Upgrade upgrade = getOrCreateUpgrade(user, normalizedType);
 
         long price = 0;
         int currentLevel = 0;
@@ -120,6 +124,10 @@ public class ClickerService {
     /* Utilistaion de l'IA pour l'aide a la realisation et surtout le debbugage */
     @Transactional
     public void syncMoneys(String username, ClickerSyncRequest request) {
+        if (request == null || request.amount() < 0 || request.clicks() < 0 || request.parcels() < 0) {
+            throw new IllegalArgumentException("Les valeurs de synchronisation ne peuvent pas être négatives");
+        }
+
        Wallet wallet = walletRepository.findByUserUsernameWithLock(username)
              .orElse(null);
 
@@ -140,12 +148,11 @@ public class ClickerService {
         long secondsElapsed = Duration.between(user.getLastClickerSyncAt(), now).toSeconds();
         if (secondsElapsed <= 0) secondsElapsed = 1;
 
-        // long maxPossible = calculateMaxPossibleGain(user, secondsElapsed);
-        long maxPossible = 1_000_000_000_000L;
+        long maxPossible = calculateMaxPossibleGain(user, secondsElapsed);
         
         if (amount > maxPossible * 1.2) {
             log.warn("Tentative de triche détectée pour {} : {} moneys demandés, max possible {}", username, amount, maxPossible);
-            throw new RuntimeException("Montant de synchronisation invalide (trop élevé)");
+            throw new IllegalArgumentException("Montant de synchronisation invalide (trop élevé)");
         }
         
         walletRepository.incrementMoneys(user.getId(), amount);

@@ -3,6 +3,7 @@ import { ref, reactive, watch } from 'vue';
 import axios from 'axios';
 import { useAuthStore } from '../stores/auth';
 import { useGameStore } from '../stores/clicker/game';
+import { API_URL } from '../config/env';
 
 export function useAuth() {
   const authStore = useAuthStore();
@@ -13,6 +14,7 @@ export function useAuth() {
 
   const user = reactive({
     username: '',
+    currentPassword: '',
     password: '',
     age: null as number | null,
     country: '',
@@ -30,17 +32,22 @@ export function useAuth() {
     const endpoint = mode.value === 'login' ? '/api/auth/login' : '/api/auth/register';
     const payload = mode.value === 'login'
       ? { username: user.username, password: user.password }
-      : { ...user };
+      : {
+          username: user.username,
+          password: user.password,
+          age: user.age,
+          country: user.country
+        };
 
     try {
-      const response = await axios.post(`${import.meta.env.VITE_API_URL}${endpoint}`, payload);
+      const response = await axios.post(`${API_URL}${endpoint}`, payload);
 
       if (mode.value === 'login') {
         const { token } = response.data;
         authStore.setToken(token);
 
         try {
-          const userResponse = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/me`, {
+          const userResponse = await axios.get(`${API_URL}/api/user/me`, {
             headers: { Authorization: `Bearer ${token}` }
           });
           const userData = userResponse.data;
@@ -85,25 +92,33 @@ export function useAuth() {
   const fetchProfile = async () => {
     if (!authStore.token) return;
     try {
-      const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/me`, {
+      const response = await axios.get(`${API_URL}/api/user/me`, {
         headers: { Authorization: `Bearer ${authStore.token}` }
       });
       authStore.setUser(response.data);
 
       user.age = response.data.age;
       user.country = response.data.country;
-      user.password = '********';
+      user.currentPassword = '';
+      user.password = '';
     } catch (error) {
       console.error("Erreur refresh profil:", error);
     }
   };
 
   const handleUpdate = async (onSuccess?: () => void) => {
+    if (user.password && !user.currentPassword) {
+      message.value = "Veuillez saisir votre mot de passe actuel pour changer de mot de passe.";
+      messageType.value = 'error';
+      return;
+    }
+
     loading.value = true;
     message.value = '';
     try {
-      await axios.put(`${import.meta.env.VITE_API_URL}/api/user/profile`, {
-        password: user.password,
+      await axios.put(`${API_URL}/api/user/profile`, {
+        currentPassword: user.currentPassword || null,
+        password: user.password || null,
         age: user.age,
         country: user.country
       }, {

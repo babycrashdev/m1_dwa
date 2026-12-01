@@ -4,6 +4,7 @@ import axios from 'axios';
 import { useRPlaceStore } from '../rplace';
 import { useAuthStore } from '../auth';
 import { useGameStore } from '../clicker/game';
+import { API_URL } from '../../config/env';
 
 export const useBrushPanelStore = defineStore('brushPanel', () => {
   const rplaceStore = useRPlaceStore();
@@ -103,7 +104,7 @@ export const useBrushPanelStore = defineStore('brushPanel', () => {
   async function fetchOwnedBrushes() {
     if (!authStore.isAuthenticated) return;
     try {
-      const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/rplace/brushes/owned`, {
+      const response = await axios.get(`${API_URL}/api/user/rplace/brushes/owned`, {
         headers: { Authorization: `Bearer ${authStore.token}` }
       });
       ownedBrushes.value = response.data;
@@ -115,7 +116,7 @@ export const useBrushPanelStore = defineStore('brushPanel', () => {
   async function buyBrush(upgrade: string) {
     try {
       console.log(`[Brush] Tentative d'achat de ${upgrade}...`);
-      const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/user/rplace/brushes/buy`,
+      const response = await axios.post(`${API_URL}/api/user/rplace/brushes/buy`,
         { upgrade },
         { headers: { Authorization: `Bearer ${authStore.token}` } }
       );

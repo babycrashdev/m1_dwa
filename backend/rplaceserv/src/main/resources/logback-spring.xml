@@ -36,8 +36,8 @@
         <appender-ref ref="Console" />
     </root>
 
-    <!-- LOG com.example.m1dwa at TRACE level -->
-    <logger name="com.example.m1dwa" level="trace" additivity="false">
+    <!-- LOG com.example.m1dwa (INFO par défaut, configurable via APP_LOG_LEVEL) -->
+    <logger name="com.example.m1dwa" level="${APP_LOG_LEVEL:-INFO}" additivity="false">
         <appender-ref ref="RollingFile" />
         <appender-ref ref="Console" />
     </logger>

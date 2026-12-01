@@ -33,7 +33,7 @@
 </template>
 
 <script setup lang="ts">
-import { useColorPalette } from '../../scripts/rplace/colorPalette.ts';
+import { useColorPalette } from '../../scripts/rplace/colorPalette';
 
 const { 
   colors, 
