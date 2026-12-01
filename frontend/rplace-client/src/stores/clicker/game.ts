@@ -25,7 +25,10 @@ export const useGameStore = defineStore('game', () => {
         pendingClicks.value += 1;
     }
 
+    let isSyncing = false;
+
     async function syncToBackend() {
+        if (isSyncing) return;
         if (pendingSync.value === 0 && pendingClicks.value === 0 && pendingParcels.value === 0) return;
 
         const token = localStorage.getItem('token');
@@ -35,6 +38,7 @@ export const useGameStore = defineStore('game', () => {
         const clicksToSync = pendingClicks.value;
         const parcelsToSync = pendingParcels.value;
 
+        isSyncing = true;
         try {
             await axios.post(`${API_URL}/api/user/clicker/sync`,
                 { 
@@ -52,6 +56,8 @@ export const useGameStore = defineStore('game', () => {
             console.log(`[Game] Sync réussie: ✨${amountToSync}, 👆${clicksToSync}, 📦${parcelsToSync}`);
         } catch (error) {
             console.error("[Game] Échec de la synchronisation:", error);
+        } finally {
+            isSyncing = false;
         }
     }
 
@@ -85,6 +91,17 @@ export const useGameStore = defineStore('game', () => {
         }
     }
 
+    function reset() {
+        stopSpawnerTimer();
+        money.value = 0;
+        pendingSync.value = 0;
+        pendingClicks.value = 0;
+        pendingParcels.value = 0;
+        currentWeight.value = 0;
+        spawnProgress.value = 0;
+        isSyncing = false;
+    }
+
     return {
         money,
         currentWeight,
@@ -93,6 +110,7 @@ export const useGameStore = defineStore('game', () => {
         addWeight,
         startSpawnerTimer,
         stopSpawnerTimer,
-        syncToBackend
+        syncToBackend,
+        reset
     };
 });

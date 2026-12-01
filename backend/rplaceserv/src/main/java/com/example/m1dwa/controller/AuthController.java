@@ -23,6 +23,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -76,7 +77,7 @@ public class AuthController {
                 "token", jwt,
                 "username", user.getUsername(),
                 "age", user.getAge(),
-                "country", user.getCountry()
+                "country", user.getCountry() != null ? user.getCountry() : ""
             ));
         } catch (Exception e) {
             logger.warn("Échec de connexion : {}", e.getMessage());
@@ -85,6 +86,7 @@ public class AuthController {
     }
 
     @PostMapping("/register")
+    @Transactional
     public ResponseEntity<?> registerUser(@RequestBody RegisterRequest registerRequest) {
         if (registerRequest == null
                 || registerRequest.username() == null || registerRequest.username().isBlank()

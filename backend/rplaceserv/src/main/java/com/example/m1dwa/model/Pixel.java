@@ -7,7 +7,9 @@ import lombok.AllArgsConstructor;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "pixels")
+@Table(name = "pixels", uniqueConstraints = {
+    @UniqueConstraint(columnNames = {"x", "y"})
+})
 @Data
 @NoArgsConstructor
 @AllArgsConstructor

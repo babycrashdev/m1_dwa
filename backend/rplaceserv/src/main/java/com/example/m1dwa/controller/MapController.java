@@ -27,8 +27,8 @@ public class MapController {
     }
 
     @PostMapping("/unlock")
-    public ResponseEntity<List<SlotDTO>> unlockSlot(@RequestBody Map<String, Integer> request,Authentication authentication) {
-        int slotIndex = request.get("slotIndex");
+    public ResponseEntity<List<SlotDTO>> unlockSlot(@RequestBody Map<String, Integer> request, Authentication authentication) {
+        int slotIndex = requireSlotIndex(request);
         return ResponseEntity.ok(convertToDTO(slotService.unlockSlot(authentication.getName(), slotIndex)));
     }
 
@@ -36,19 +36,21 @@ public class MapController {
     public ResponseEntity<List<SlotDTO>> placeBuilding(
             @RequestBody Map<String, Object> request,
             Authentication authentication) {
-        
-        int slotIndex = (Integer) request.get("slotIndex");
-        String buildingType = (String) request.get("buildingType");
-        
-        return ResponseEntity.ok(convertToDTO(slotService.placeBuilding(authentication.getName(), slotIndex, buildingType)));
+        if (request == null || !(request.get("slotIndex") instanceof Number slotNum)) {
+            throw new IllegalArgumentException("slotIndex requis");
+        }
+        Object rawType = request.get("buildingType");
+        if (!(rawType instanceof String buildingType) || buildingType.isBlank()) {
+            throw new IllegalArgumentException("buildingType requis");
+        }
+        return ResponseEntity.ok(convertToDTO(slotService.placeBuilding(authentication.getName(), slotNum.intValue(), buildingType)));
     }
 
     @PostMapping("/boost")
     public ResponseEntity<List<SlotDTO>> activateBoost(
             @RequestBody Map<String, Integer> request,
             Authentication authentication) {
-        
-        int slotIndex = request.get("slotIndex");
+        int slotIndex = requireSlotIndex(request);
         return ResponseEntity.ok(convertToDTO(slotService.activateBoost(authentication.getName(), slotIndex)));
     }
 
@@ -61,8 +63,7 @@ public class MapController {
     public ResponseEntity<List<SlotDTO>> destroyBuilding(
             @RequestBody Map<String, Integer> request,
             Authentication authentication) {
-        
-        int slotIndex = request.get("slotIndex");
+        int slotIndex = requireSlotIndex(request);
         return ResponseEntity.ok(convertToDTO(slotService.destroyBuilding(authentication.getName(), slotIndex)));
     }
 
@@ -70,7 +71,7 @@ public class MapController {
     public ResponseEntity<List<SlotDTO>> parcelSpawned(
             @RequestBody Map<String, Integer> request,
             Authentication authentication) {
-        int slotIndex = request.get("slotIndex");
+        int slotIndex = requireSlotIndex(request);
         return ResponseEntity.ok(convertToDTO(slotService.setParcelState(authentication.getName(), slotIndex, true)));
     }
 
@@ -78,8 +79,15 @@ public class MapController {
     public ResponseEntity<List<SlotDTO>> parcelCollected(
             @RequestBody Map<String, Integer> request,
             Authentication authentication) {
-        int slotIndex = request.get("slotIndex");
+        int slotIndex = requireSlotIndex(request);
         return ResponseEntity.ok(convertToDTO(slotService.setParcelState(authentication.getName(), slotIndex, false)));
+    }
+
+    private int requireSlotIndex(Map<String, Integer> request) {
+        if (request == null || request.get("slotIndex") == null) {
+            throw new IllegalArgumentException("slotIndex requis");
+        }
+        return request.get("slotIndex");
     }
 
     private List<SlotDTO> convertToDTO(List<Slot> slots) {

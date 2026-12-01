@@ -17,7 +17,7 @@ public class BrushController {
 
     @PostMapping("/buy")
     public ResponseEntity<?> buyBrush(@RequestBody Map<String, String> payload, Authentication authentication) {
-        String upgrade = payload.get("upgrade");
+        String upgrade = payload != null ? payload.get("upgrade") : null;
         String username = authentication.getName();
 
         String result = brushService.buyUpgrade(username, upgrade);

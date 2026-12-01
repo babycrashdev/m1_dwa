@@ -17,7 +17,7 @@ public class ColorController {
 
     @PostMapping("/buy")
     public ResponseEntity<?> buyColor(@RequestBody Map<String, String> payload, Authentication authentication) {
-        String colorHex = payload.get("color");
+        String colorHex = payload != null ? payload.get("color") : null;
         String username = authentication.getName();
 
         String result = colorService.buyColor(username, colorHex);

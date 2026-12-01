@@ -50,7 +50,6 @@ public class PixelService {
     private final GameConfigService gameConfigService;
     private final ScoreboardService scoreboardService;
     private final UserStatsService userStatsService;
-    private final org.springframework.messaging.simp.SimpMessagingTemplate messagingTemplate;
 
     @Transactional
     public PixelDTO placePixel(PlacePixelRequest request, String username) {
@@ -191,7 +190,7 @@ public class PixelService {
                         estimatedBalance, currentPrice);
                 break;
             }
-            if (previousUser != null && lastModified != null) {
+            if (previousUser != null && lastModified != null && !previousUser.getId().equals(user.getId())) {
                 long heldSeconds = Duration.between(lastModified, LocalDateTime.now()).getSeconds();
                 if (previousUser.getWallet() != null && heldSeconds > previousUser.getWallet().getPixelRecordSeconds()) {
                     previousUser.getWallet().setPixelRecordSeconds(heldSeconds);
@@ -221,17 +220,15 @@ public class PixelService {
         }
 
         if (!placedPixels.isEmpty()) {
+            pixelRepository.saveAllAndFlush(pixelsToSave);
+
             int updated = walletRepository.decrementMoneys(user.getId(), totalCost);
             if (updated == 0) {
                 log.error("Échec de la déduction atomique pour {}: solde insuffisant ou conflit", username);
                 throw new RuntimeException("Solde insuffisant ou erreur de transaction");
             }
 
-            pixelRepository.saveAll(pixelsToSave);
             userStatsService.addPixelsPlaced(user, placedPixels.size(), totalCost, maxPricePlaced);
-            messagingTemplate.convertAndSend("/topic/scoreboard", Map.of(
-                "type", "refresh"
-            ));
             userRepository.updateLastPixelPlacedAt(username, now);
             log.info("{} pixels placés par {} (total déduit: {})", placedPixels.size(), username, totalCost);
         }

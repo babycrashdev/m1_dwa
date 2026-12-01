@@ -69,6 +69,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
 
     let tickerInterval: number | null = null;
     const TICK_RATE_MS = 50;
+    const spawningSlots = new Set<number>();
 
     function getWorkerInterval(id: string): number {
         const upperId = id.toUpperCase();
@@ -293,10 +294,17 @@ export const useUpgradeStore = defineStore('upgrade', () => {
 
                 const slotKey = `slot_${slot.slotIndex}`;
 
-                if (slot.parcelPresent) return;
+                if (slot.parcelPresent || spawningSlots.has(slot.slotIndex)) return;
+
+                const triggerSpawn = (slotIdx: number) => {
+                    spawningSlots.add(slotIdx);
+                    Promise.resolve(mapStore.spawnParcel(slotIdx)).finally(() => {
+                        spawningSlots.delete(slotIdx);
+                    });
+                };
                 
                 if (isSlotBoostActive(slot)) {
-                    mapStore.spawnParcel(slot.slotIndex);
+                    triggerSpawn(slot.slotIndex);
                     autoBonusProgress.value[slotKey] = 0;
                     return;
                 }
@@ -308,7 +316,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
                 autoBonusProgress.value[slotKey] = Math.min(100, current + increment);
 
                 if (autoBonusProgress.value[slotKey] >= 100) {
-                    mapStore.spawnParcel(slot.slotIndex);
+                    triggerSpawn(slot.slotIndex);
                     autoBonusProgress.value[slotKey] = 0;
                 }
             });
@@ -341,6 +349,15 @@ export const useUpgradeStore = defineStore('upgrade', () => {
         return Math.max(0, nextAvailable - now);
     }
 
+    function reset() {
+        stopProductionLoop();
+        levels.value = {};
+        cycleProgress.value = {};
+        autoBonusProgress.value = {};
+        hasAutoBonusCharge.value = {};
+        spawningSlots.clear();
+    }
+
     return {
         config,
         levels,
@@ -367,6 +384,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
         activateBoost,
         activateAllBoosts,
         startProductionLoop,
-        stopProductionLoop
+        stopProductionLoop,
+        reset
     };
 });

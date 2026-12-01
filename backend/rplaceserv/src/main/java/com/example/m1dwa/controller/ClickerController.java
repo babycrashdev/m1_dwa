@@ -29,7 +29,9 @@ public class ClickerController {
     public ResponseEntity<ClickerStateDTO> upgrade(
             @RequestBody Map<String, String> request,
             Authentication authentication) {
-        
+        if (request == null) {
+            throw new IllegalArgumentException("Requête invalide");
+        }
         String type = request.get("type");
         String subType = request.get("subType");
         

@@ -60,16 +60,20 @@ public class ClickerService {
 
     @Transactional
     public ClickerStateDTO upgrade(String username, String upgradeType, String subType) {
+        if (upgradeType == null || upgradeType.isBlank() || subType == null || subType.isBlank()) {
+            throw new IllegalArgumentException("Type et sous-type d'upgrade requis");
+        }
+
         Wallet wallet = walletRepository.findByUserUsernameWithLock(username)
                 .orElseThrow(() -> new RuntimeException("Portefeuille non trouvé"));
         
         User user = wallet.getUser();
 
-        
-        UpgradeDefinition config = gameConfigService.getUpgrades().get(upgradeType.toUpperCase());
-        if (config == null) throw new RuntimeException("Type d'upgrade inconnu: " + upgradeType);
+        String normalizedType = upgradeType.trim().toUpperCase();
+        UpgradeDefinition config = gameConfigService.getUpgrades().get(normalizedType);
+        if (config == null) throw new IllegalArgumentException("Type d'upgrade inconnu: " + upgradeType);
 
-        Upgrade upgrade = getOrCreateUpgrade(user, upgradeType.toUpperCase());
+        Upgrade upgrade = getOrCreateUpgrade(user, normalizedType);
 
         long price = 0;
         int currentLevel = 0;

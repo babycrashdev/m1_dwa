@@ -40,4 +40,8 @@ public interface PixelRepository extends JpaRepository<Pixel, Long> {
     /*Requête SQL optimisée et refaite avec l'aide de l'IA */
     @Query("SELECT MIN(p.lastModifiedAt) FROM Pixel p WHERE p.lastModifiedBy = :user")
     Optional<LocalDateTime> findOldestPixelDateByUser(@Param("user") User user);
+
+    @Query("SELECT p.lastModifiedBy.id, COUNT(p), MIN(p.lastModifiedAt) " +
+           "FROM Pixel p WHERE p.lastModifiedBy IS NOT NULL GROUP BY p.lastModifiedBy.id")
+    List<Object[]> findPixelStatsByUser();
 }

@@ -93,7 +93,7 @@ public class UserController {
         return ResponseEntity.ok(Map.of(
                 "username", user.getUsername(),
                 "age", user.getAge(),
-                "country", user.getCountry(),
+                "country", user.getCountry() != null ? user.getCountry() : "",
                 "moneys", wallet.getMoneys(),
                 "pixelRecord", scoreboardService.getRecord(user, wallet.getPixelRecordSeconds())));
     }

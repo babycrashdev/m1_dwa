@@ -33,7 +33,7 @@ public class BrushService {
 
     @Transactional
     public String buyUpgrade(String username, String upgrade) {
-        if (!UPGRADE_PRICES.containsKey(upgrade)) {
+        if (upgrade == null || !UPGRADE_PRICES.containsKey(upgrade)) {
             return "Amélioration non disponible";
         }
 

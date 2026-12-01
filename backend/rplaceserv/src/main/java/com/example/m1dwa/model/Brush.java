@@ -7,7 +7,9 @@ import lombok.AllArgsConstructor;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
 @Entity
-@Table(name = "brush")
+@Table(name = "brush", uniqueConstraints = {
+    @UniqueConstraint(columnNames = {"user_id", "brush_upgrade"})
+})
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -24,7 +26,7 @@ public class Brush {
     @JsonIgnore
     private User user;
 
-    @Column(nullable = false, length = 20)
+    @Column(name = "brush_upgrade", nullable = false, length = 20)
     private String brushUpgrade;
 
     public Brush(User user, String brushUpgrade) {
