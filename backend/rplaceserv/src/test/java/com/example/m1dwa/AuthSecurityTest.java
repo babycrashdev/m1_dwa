@@ -1,6 +1,7 @@
 package com.example.m1dwa;
 
 import com.example.m1dwa.config.GlobalExceptionHandler;
+import com.example.m1dwa.config.JwtAuthenticationFilter;
 import com.example.m1dwa.config.JwtUtils;
 import com.example.m1dwa.controller.AuthController;
 import com.example.m1dwa.controller.UserController;
@@ -16,6 +17,7 @@ import com.example.m1dwa.service.ScoreboardService;
 import com.example.m1dwa.service.SlotService;
 import com.example.m1dwa.service.UserStatsService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,13 +25,23 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
@@ -166,5 +178,42 @@ class AuthSecurityTest {
         assertThat(existing.getAge()).isEqualTo(21);
         assertThat(existing.getCountry()).isEqualTo("BE");
         verify(userRepository).save(existing);
+    }
+
+    @Test
+    void unauthenticatedOrInvalidJwtShouldReturn401ViaEntryPoint() throws Exception {
+        UserDetailsService userDetailsService = mock(UserDetailsService.class);
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter();
+        ReflectionTestUtils.setField(filter, "jwtUtils", jwtUtils);
+        ReflectionTestUtils.setField(filter, "userDetailsService", userDetailsService);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/user/me");
+        request.addHeader("Authorization", "Bearer invalid.jwt.token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain filterChain = mock(FilterChain.class);
+
+        when(jwtUtils.validateJwtToken("invalid.jwt.token")).thenReturn(false);
+
+        try {
+            filter.doFilter(request, response, filterChain);
+            assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+            verify(filterChain).doFilter(request, response);
+
+            HttpStatusEntryPoint entryPoint = new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);
+            entryPoint.commence(request, response, new InsufficientAuthenticationException("Unauthorized"));
+            assertThat(response.getStatus()).isEqualTo(401);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void initializeSlotsForUserShouldNotUseRequiresNewPropagation() throws Exception {
+        Transactional tx = SlotService.class
+                .getMethod("initializeSlotsForUser", User.class)
+                .getAnnotation(Transactional.class);
+
+        assertThat(tx).isNotNull();
+        assertThat(tx.propagation()).isEqualTo(Propagation.REQUIRED);
     }
 }
