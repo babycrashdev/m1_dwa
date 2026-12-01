@@ -1,6 +1,6 @@
 # Contexte Technique de Référence — `m1_dwa` (*RplaceClicker*)
 
-> **Dernière mise à jour** : `2026-12-01` (Lots 1 à 4 appliqués sur `dev_damien` : config prod CORS/WS & Docker multi-stage, durcissement sécurité, stabilisation/transactions/Actuator et 21 tests JUnit 5/Mockito).
+> **Dernière mise à jour** : `2026-12-01` (Branche `deploy` depuis `dev_damien` : configuration Cloudflare Workers Static Assets `rplace.babycrash.fr`, job CI `deploy-frontend`, documentation Cloudflare Tunnel `api-rplace.babycrash.fr`, `EN ATTENTE DNS`).
 
 ---
 
@@ -9,7 +9,7 @@
 | Propriété | Valeur vérifiée | Preuve / Source |
 |---|---|---|
 | Dépôt distant (`origin`) | `https://github.com/babycrashdev/m1_dwa.git` (fetch/push) | `git remote -v` |
-| Workflow CI GitHub | `CI` (`push`/`pull_request` sur `main` : `backend` Java 17 / `mvn -B verify` + `frontend` Node 22 / `type-check` + `build-only`) ; `GitlabAutoPush.yml` supprimé le `2026-11-29` | `.github/workflows/ci.yml` |
+| Workflow CI GitHub | `CI` (`push`/`pull_request` sur `main` : `backend` Java 17 / `mvn -B verify` + `frontend` Node 22 / `type-check` + `build-only` + `deploy-frontend` sur `push` `main` via `cloudflare/wrangler-action@v3`) ; `GitlabAutoPush.yml` supprimé le `2026-11-29` | `.github/workflows/ci.yml` |
 | Branche de référence | `main` (synchronisée avec `origin/main` et `origin/HEAD`) | `git status --short --branch` |
 | Commit de référence (`HEAD`) | `3e9e678575fc06124ce142882eeb47987f428a2d` (`3e9e678`) | `git show -s HEAD` |
 | Date & Auteur `HEAD` | `2026-05-18 01:04:50 +0200` — `Damien <babycrash.dev@gmail.com>` | `git show -s HEAD` |
@@ -205,3 +205,17 @@ m1_dwa/
 | Frontend | Preview build | `cd frontend/rplace-client && npm run preview` | Non exécuté localement. |
 | Lint / Tests Front | Lint ou tests unitaires/E2E | *(aucun script dans `package.json:6-12`)* | **Inexistant**. |
 | Scripts DB | Connexion / Diagramme ER | `backend/connectdb.sh` (`usql`) ; `backend/updateDiagramDB.sh` (`podman`) | **`NON VÉRIFIÉ`** (`usql` et `podman` absents sur l'hôte). |
+
+---
+
+## 8. Architecture de déploiement cible (Cloudflare Workers + Cloudflare Tunnel)
+
+> **Statut en ligne** : **`EN ATTENTE DNS (babycrash.fr Active sur Cloudflare)`** — toute la configuration et la CI/CD sont prêtes sur la branche `deploy` ; la validation en ligne reste à exécuter après activation de la zone DNS `babycrash.fr`.
+
+| Brique | Mécanisme | Configuration / Cible | Référence |
+|---|---|---|---|
+| **Frontend Prod** | Cloudflare Workers (**Static Assets**, `directory: "./dist"`, `not_found_handling: "single-page-application"`, `custom_domain: true`) | `https://rplace.babycrash.fr` | [`frontend/rplace-client/wrangler.jsonc`](file:///d:/Documents/BaByDev/m1/m1_dwa/frontend/rplace-client/wrangler.jsonc) |
+| **Déploiement continu** | Job `deploy-frontend` (`Deploy Frontend (Cloudflare Workers)`), `needs: [backend, frontend]`, `if: github.event_name == 'push' && github.ref == 'refs/heads/main'` | Build Vite (`VITE_API_URL=https://api-rplace.babycrash.fr/`, `VITE_WS_URL=wss://api-rplace.babycrash.fr/ws`) + `cloudflare/wrangler-action@v3` (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) | [`.github/workflows/ci.yml`](file:///d:/Documents/BaByDev/m1/m1_dwa/.github/workflows/ci.yml) |
+| **Backend local exposé** | Spring Boot sur `http://localhost:8080/` exposé par **Cloudflare Tunnel** (`cloudflared`) | `https://api-rplace.babycrash.fr` (REST + WebSocket natif `wss://api-rplace.babycrash.fr/ws`) | [`docs/DEPLOY_CLOUDFLARE.md`](file:///d:/Documents/BaByDev/m1/m1_dwa/docs/DEPLOY_CLOUDFLARE.md) |
+| **Variables Backend Prod** | `backend/.env` local (non commité, ignoré par `.gitignore:23`) | `APP_CORS_ALLOWED_ORIGINS=https://rplace.babycrash.fr,http://localhost:5173`, `DB_URL=jdbc:mariadb://185.207.226.14:3306/qliptx_babycras_db` | `.gitignore:23`, `backend/docker-compose.yml:29-36` |
+| **Exclusions Git** | Artefacts locaux Wrangler et secrets tunnel/env jamais versionnés | `.wrangler/` ignoré dans `.gitignore` et `frontend/rplace-client/.gitignore` ; `~/.cloudared/` hors dépôt | `.gitignore`, `frontend/rplace-client/.gitignore` |
