@@ -106,3 +106,27 @@ Journal chronologique et append-only des découvertes transverses, contraintes t
   6. **Piège environnement Windows** : le JDK 26 par défaut du poste échoue sur Lombok 1.18.30 (`TypeTag :: UNKNOWN`), alors que `C:\Program Files\Java\jdk-17.0.2` compile et passe `mvn -B verify` sans erreur.
 - **Impact** : `APP_JWT_SECRET` (min. 32 caractères) est désormais **obligatoire** au démarrage de Spring Boot (`backend/.env` à renseigner en local et en prod).
 - **Références / Action recommandée** : Renseigner `backend/.env` et `frontend/rplace-client/.env`, valider le nettoyage des branches distantes `origin/deploy` et `origin/dev-damien`, puis ouvrir une PR `dev_damien` -> `main`.
+
+### [2026-12-01] — Débogage : boucle STOMP / faux hors-ligne sur JWT invalide, 403 au lieu de 401 et double `fetchConfig()`
+- **Date** : 2026-12-01
+- **Agent / Tâche** : Agent Spécialiste Diagnostic & Débogage — Diagnostic & correction console démarrage
+- **Constat** :
+  1. `backend/rplaceserv/src/main/java/com/example/m1dwa/config/SecurityConfig.java:52-66` ne définissait pas d'`authenticationEntryPoint` : sans JWT valide, Spring Security retournait `403 Forbidden` (via `Http403ForbiddenEntryPoint`) sur `GET /api/user/me`, empêchant l'intercepteur `frontend/rplace-client/src/plugins/axios.ts:32-38` (qui attend `401`) de purger le token invalide. Correction : `.exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))` + test `unauthenticatedOrInvalidJwtShouldReturn401ViaEntryPoint` dans `AuthSecurityTest.java`.
+  2. `frontend/rplace-client/src/stores/rplace.ts` : en cas de rejet `CONNECT` STOMP par `AuthChannelInterceptor` (token expiré/invalide), `onStompError` appelait `serverStore.reportFailure()` et `onWebSocketClose` rappelait `reportFailure()` (2/2 échecs), basculant à tort en mode hors-ligne et bouclant toutes les 5 s entre `/api/config/tips` (`Serveur rétabli !`) et la reconnexion STOMP auto. Correction : `onStompError` ne signale plus de panne serveur ; si `!hasConnected`, il coupe le client (`disconnectWebSocket()`), purge la session (`authStore.logout()`) et ouvre la modale (`useAppStore().showAuth = true`) ; `onWebSocketClose` ignore les déconnexions intentionnelles (`isIntentionalDisconnect`, y compris depuis `App.vue:140-142`).
+  3. `frontend/rplace-client/src/stores/rplace.ts:48-70` : `fetchConfig()` était appelé en concurrence (`app.ts` et `RPlace` / `rplace.ts`), causant un double log et une réinitialisation concurrente de `pixels`. Dédupliqué via une promesse partagée `configPromise`.
+- **Impact** : Un JWT expiré/invalide en `localStorage` déclenche désormais un `401` propre sur `/api/user/me` et un arrêt immédiat de la reconnexion STOMP sans faux passage hors-ligne. `mvn -B verify` (`22` tests) et `npm run type-check && npm run build` passent ; le scénario runtime navigateur reste `NON VÉRIFIÉ` (serveurs arrêtés).
+- **Références / Action recommandée** : `SecurityConfig.java`, `AuthSecurityTest.java`, `frontend/rplace-client/src/stores/rplace.ts`, `frontend/rplace-client/src/App.vue`.
+
+### [2026-12-01] — Débogage CSS : déclaration invalide dans `@keyframes slideInRight` (`main.css`)
+- **Date** : 2026-12-01
+- **Agent / Tâche** : Agent Spécialiste Diagnostic & Débogage — Correction warning CSS console
+- **Constat** : `frontend/rplace-client/src/styles/main.css:21-29` combinait illégalement `opacity()` dans la propriété `transform` (`transform: translateX(50px) opacity(0);` et `transform: translateX(0) opacity(1);`), provoquant le rejet de la déclaration par le navigateur. Corrigé en propriétés séparées `transform` et `opacity`.
+- **Impact** : Suppression des avertissements CSS d'analyse dans la console navigateur ; `npm run build` (`vue-tsc --build` + `vite build`) passe avec exit `0`.
+- **Références / Action recommandée** : `frontend/rplace-client/src/styles/main.css:21-31`. Si des `403` persistent sur `/api/user/*` après mise à jour de `SecurityConfig.java`, rebuilder/redémarrer le conteneur backend (`cd backend && docker compose up -d --build`).
+
+### [2026-12-01] — Débogage : `Lock wait timeout exceeded` à l'inscription (`REQUIRES_NEW` dans `SlotService`)
+- **Date** : 2026-12-01
+- **Agent / Tâche** : Agent Spécialiste Diagnostic & Débogage — Auto-deadlock SQL sur `POST /api/auth/register`
+- **Constat** : `AuthController.registerUser()` (`AuthController.java:89`, `@Transactional`) insère `User` (`:112`, verrou exclusif non commité sur `users`) puis appelle `slotService.initializeSlotsForUser(user)` (`:122`). Or `SlotService.java:49` portait `@Transactional(propagation = Propagation.REQUIRES_NEW)`, ouvrant une seconde transaction qui devait poser un verrou partagé FK `user_id` sur la ligne `users` verrouillée par la transaction parente suspendue -> blocage ~50 s puis `Lock wait timeout exceeded`. Correction : passage de `initializeSlotsForUser` à `@Transactional` (`Propagation.REQUIRED`) et ajout du test de non-régression `initializeSlotsForUserShouldNotUseRequiresNewPropagation` dans `AuthSecurityTest.java`.
+- **Impact** : `POST /api/auth/register` s'exécute dans une transaction unique atomique sans auto-deadlock. `mvn -B verify` passe (`23` tests) ; le test d'inscription runtime contre MariaDB reste `NON VÉRIFIÉ` tant que le backend n'est pas reconstruit/relancé.
+- **Références / Action recommandée** : `SlotService.java:48-51`, `AuthController.java:88-126`, `AuthSecurityTest.java`. Reconstruire/relancer le backend (`cd backend && docker compose up -d --build`) avant de retester l'inscription.

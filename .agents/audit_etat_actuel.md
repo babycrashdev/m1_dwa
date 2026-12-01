@@ -104,7 +104,7 @@
   - `AuthController.registerUser` (`:81-105`) fait 4 écritures sans `@Transactional`.
   - `SlotService.unlockSlot` (`:69-105`) oublie `userStatsService.addMoneySpent` ; `ColorService.buyColor` (`:25-51`) oublie `scoreboardService.pushScoreboard()`.
   - `PixelService.java:105-112` incrémente `timesOverwritten` si un joueur s'auto-écrase, sauve `previousUser.getWallet()` sans verrou, et `WalletRepository.decrementMoneys` (`clearAutomatically=true`, `:28`) vide le contexte Hibernate juste avant `pixelRepository.saveAll` (`:141`).
-- **Faux passage hors-ligne lors de la reconnexion STOMP (Frontend)** : `App.vue:140-144` désactive STOMP, déclenchant `onWebSocketClose` -> `serverStore.reportFailure()` (`rplace.ts:143-148`).
+- **Faux passage hors-ligne lors de la reconnexion STOMP (Frontend)** `[RÉSOLU — 2026-12-01]` : `App.vue:140-142` passe désormais par `rplaceStore.disconnectWebSocket()` (`isIntentionalDisconnect`), `rplace.ts` ne rapporte plus d'échec serveur sur `onStompError` (purge la session et coupe STOMP si rejet avant `onConnect`), `fetchConfig()` est dédupliqué (`configPromise`), et `SecurityConfig.java` renvoie HTTP `401` via `HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)` (testé dans `AuthSecurityTest`).
 - **Ouvriers comptés comme clics manuels (Frontend)** : `upgradeStore.ts:283` -> `gameStore.addWeight()` (`game.ts:22-25`) incrémente `pendingClicks`.
 - **Solde du profil désynchronisé (Frontend)** : `Profile.vue:22,35` lit `moneys` depuis `scoreboardStore` (`0` si non chargé) au lieu de `gameStore.money`.
 
