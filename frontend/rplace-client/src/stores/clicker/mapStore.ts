@@ -5,6 +5,7 @@ import axios from 'axios';
 import { useAuthStore } from '../auth';
 import { useUpgradeStore } from './upgradeStore';
 import { useGameStore } from './game';
+import { API_URL } from '../../config/env';
 
 export interface SlotDTO {
     slotIndex: number;
@@ -36,7 +37,7 @@ export const useMapStore = defineStore('map', () => {
         if (!authStore.token || loading.value) return;
         loading.value = true;
         try {
-            const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/clicker/map`, {
+            const response = await axios.get(`${API_URL}/api/user/clicker/map`, {
                 headers: { Authorization: `Bearer ${authStore.token}` }
             });
             slots.value = response.data;
@@ -51,7 +52,7 @@ export const useMapStore = defineStore('map', () => {
     async function unlockNextSlot(slotIndex: number) {
         if (!authStore.token) return;
         try {
-            await axios.post(`${import.meta.env.VITE_API_URL}/api/user/clicker/map/unlock`, { slotIndex }, {
+            await axios.post(`${API_URL}/api/user/clicker/map/unlock`, { slotIndex }, {
                 headers: { Authorization: `Bearer ${authStore.token}` }
             });
             await fetchMapState();
@@ -65,7 +66,7 @@ export const useMapStore = defineStore('map', () => {
     async function placeBuilding(slotIndex: number, buildingType: string) {
         if (!authStore.token) return;
         try {
-            await axios.post(`${import.meta.env.VITE_API_URL}/api/user/clicker/map/place`, {
+            await axios.post(`${API_URL}/api/user/clicker/map/place`, {
                 slotIndex,
                 buildingType: buildingType.toUpperCase()
             }, {
@@ -80,7 +81,7 @@ export const useMapStore = defineStore('map', () => {
     async function activateSlotBoost(slotIndex: number, refresh: boolean = true) {
         if (!authStore.token) return;
         try {
-            await axios.post(`${import.meta.env.VITE_API_URL}/api/user/clicker/map/boost`, { slotIndex }, {
+            await axios.post(`${API_URL}/api/user/clicker/map/boost`, { slotIndex }, {
                 headers: { Authorization: `Bearer ${authStore.token}` }
             });
             if (refresh) await fetchMapState();
@@ -92,7 +93,7 @@ export const useMapStore = defineStore('map', () => {
     async function activateAllBoosts() {
         if (!authStore.token) return;
         try {
-            await axios.post(`${import.meta.env.VITE_API_URL}/api/user/clicker/map/boost-all`, {}, {
+            await axios.post(`${API_URL}/api/user/clicker/map/boost-all`, {}, {
                 headers: { Authorization: `Bearer ${authStore.token}` }
             });
             await fetchMapState();
@@ -122,7 +123,7 @@ export const useMapStore = defineStore('map', () => {
     async function destroyBuilding(slotIndex: number) {
         if (!authStore.token) return;
         try {
-            await axios.post(`${import.meta.env.VITE_API_URL}/api/user/clicker/map/destroy`, { slotIndex }, {
+            await axios.post(`${API_URL}/api/user/clicker/map/destroy`, { slotIndex }, {
                 headers: { Authorization: `Bearer ${authStore.token}` }
             });
             await fetchMapState();
@@ -134,7 +135,7 @@ export const useMapStore = defineStore('map', () => {
     async function spawnParcel(slotIndex: number) {
         if (!authStore.token) return;
         try {
-            const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/user/clicker/map/parcel-spawned`, { slotIndex }, {
+            const response = await axios.post(`${API_URL}/api/user/clicker/map/parcel-spawned`, { slotIndex }, {
                 headers: { Authorization: `Bearer ${authStore.token}` }
             });
             slots.value = response.data;
@@ -146,7 +147,7 @@ export const useMapStore = defineStore('map', () => {
     async function collectParcel(slotIndex: number) {
         if (!authStore.token) return;
         try {
-            const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/user/clicker/map/parcel-collected`, { slotIndex }, {
+            const response = await axios.post(`${API_URL}/api/user/clicker/map/parcel-collected`, { slotIndex }, {
                 headers: { Authorization: `Bearer ${authStore.token}` }
             });
             slots.value = response.data;

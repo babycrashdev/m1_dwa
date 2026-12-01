@@ -6,6 +6,7 @@ import { useMapStore } from '../../stores/clicker/mapStore';
 import type { SlotDTO } from '../../stores/clicker/mapStore';
 import { formatNumber } from '../common/formatNumber';
 import { formatTime } from '../common/formatTime';
+import { getBuildingSpriteUrl } from './buildingSprites';
 
 export function useUpgradePanel() {
     const upgradeStore = useUpgradeStore();
@@ -119,8 +120,7 @@ export function useUpgradePanel() {
 
     const getSpriteUrl = (id: string): string => {
         const upg = upgradeStore.config?.upgrades[id.toUpperCase()];
-        const spriteName = upg?.sprite || 'default.png';
-        return new URL(`../../assets/building/${spriteName}`, import.meta.url).href;
+        return getBuildingSpriteUrl(upg?.sprite);
     };
 
     const getIcon = (category: string, id: string): string => {

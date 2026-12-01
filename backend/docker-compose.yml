@@ -1,7 +1,7 @@
 services:
-  
+
   database:
-    image: mariadb:latest
+    image: mariadb:11.4
     container_name: rplaceclicker_db
     environment:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
@@ -10,20 +10,21 @@ services:
       MARIADB_PASSWORD: ${DB_PASSWORD}
     volumes:
       - rplace_db_data:/var/lib/mysql
-
     ports:
-      - "3306:3306"
-    restart: always
+      - "127.0.0.1:3306:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
 
   server:
-    image: eclipse-temurin:17-jre-jammy
+    build: ./rplaceserv
     container_name: rplaceclicker_serv
-    env_file: .env
     ports:
       - "8080:8080"
-    volumes:
-      - ./rplaceserv/target/m1dwa-server-0.2.0.jar:/app/app.jar
-    working_dir: /app
     environment:
       - SPRING_DATASOURCE_URL=${DB_URL}
       - SPRING_DATASOURCE_USERNAME=${DB_USER}
@@ -32,11 +33,11 @@ services:
       - SPRING_JPA_DATABASE_PLATFORM=org.hibernate.dialect.MariaDBDialect
       - APP_JWT_SECRET=${JWT_SECRET}
       - APP_JWT_EXPIRATION=${JWT_EXPIRATION}
+      - APP_CORS_ALLOWED_ORIGINS=${APP_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
     depends_on:
-      - database
-    entrypoint: ["java", "-jar", "app.jar"]
-    
+      database:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   rplace_db_data:
-
-

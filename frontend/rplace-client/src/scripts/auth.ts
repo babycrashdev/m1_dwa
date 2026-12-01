@@ -3,6 +3,7 @@ import { ref, reactive, watch } from 'vue';
 import axios from 'axios';
 import { useAuthStore } from '../stores/auth';
 import { useGameStore } from '../stores/clicker/game';
+import { API_URL } from '../config/env';
 
 export function useAuth() {
   const authStore = useAuthStore();
@@ -33,14 +34,14 @@ export function useAuth() {
       : { ...user };
 
     try {
-      const response = await axios.post(`${import.meta.env.VITE_API_URL}${endpoint}`, payload);
+      const response = await axios.post(`${API_URL}${endpoint}`, payload);
 
       if (mode.value === 'login') {
         const { token } = response.data;
         authStore.setToken(token);
 
         try {
-          const userResponse = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/me`, {
+          const userResponse = await axios.get(`${API_URL}/api/user/me`, {
             headers: { Authorization: `Bearer ${token}` }
           });
           const userData = userResponse.data;
@@ -85,7 +86,7 @@ export function useAuth() {
   const fetchProfile = async () => {
     if (!authStore.token) return;
     try {
-      const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/me`, {
+      const response = await axios.get(`${API_URL}/api/user/me`, {
         headers: { Authorization: `Bearer ${authStore.token}` }
       });
       authStore.setUser(response.data);
@@ -102,7 +103,7 @@ export function useAuth() {
     loading.value = true;
     message.value = '';
     try {
-      await axios.put(`${import.meta.env.VITE_API_URL}/api/user/profile`, {
+      await axios.put(`${API_URL}/api/user/profile`, {
         password: user.password,
         age: user.age,
         country: user.country

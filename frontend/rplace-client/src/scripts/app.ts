@@ -9,6 +9,7 @@ import { useRPlaceStore } from '../stores/rplace';
 import { useLoadingStore } from '../stores/common/loadingStore';
 import { storeToRefs } from 'pinia';
 import axios from 'axios';
+import { API_URL } from '../config/env';
 
 export function useApp() {
   const authStore = useAuthStore();
@@ -41,7 +42,7 @@ export function useApp() {
 
     if (authStore.isAuthenticated && authStore.token) {
         try {
-            const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/me`, {
+            const response = await axios.get(`${API_URL}/api/user/me`, {
                 headers: { Authorization: `Bearer ${authStore.token}` }
             });
             authStore.setUser(response.data);

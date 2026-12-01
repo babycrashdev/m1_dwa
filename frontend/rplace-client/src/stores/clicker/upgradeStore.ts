@@ -6,6 +6,7 @@ import { useAuthStore } from '../auth';
 import { useGameStore } from './game';
 import { useDeliveryStore } from './deliveryStore';
 import { useMapStore, type SlotDTO } from './mapStore';
+import { API_URL } from '../../config/env';
 
 export interface SubUpgradeConfig {
     basePrice: number;
@@ -198,7 +199,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
 
     async function fetchConfig() {
         try {
-            const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/config/clicker`);
+            const response = await axios.get(`${API_URL}/api/config/clicker`);
             config.value = response.data;
             console.log("[UpgradeStore] Config chargée:", config.value);
         } catch (error) {
@@ -210,7 +211,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
         if (!authStore.token || loadingState.value) return;
         loadingState.value = true;
         try {
-            const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/clicker/state`, {
+            const response = await axios.get(`${API_URL}/api/user/clicker/state`, {
                 headers: { Authorization: `Bearer ${authStore.token}` }
             });
             gameStore.money = response.data.balance;
@@ -226,7 +227,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
     async function buyUpgrade(type: string, subType: string = 'main') {
         if (!authStore.token) return;
         try {
-            const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/user/clicker/upgrade`, 
+            const response = await axios.post(`${API_URL}/api/user/clicker/upgrade`, 
                 { type: type.toUpperCase(), subType },
                 { headers: { Authorization: `Bearer ${authStore.token}` } }
             );

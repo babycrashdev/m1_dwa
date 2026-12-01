@@ -4,6 +4,7 @@ import { ref } from 'vue';
 import axios from 'axios';
 import { useUpgradeStore } from './upgradeStore';
 import { useDeliveryStore } from './deliveryStore';
+import { API_URL } from '../../config/env';
 
 export const useGameStore = defineStore('game', () => {
     const money = ref(0);
@@ -35,7 +36,7 @@ export const useGameStore = defineStore('game', () => {
         const parcelsToSync = pendingParcels.value;
 
         try {
-            await axios.post(`${import.meta.env.VITE_API_URL}/api/user/clicker/sync`,
+            await axios.post(`${API_URL}/api/user/clicker/sync`,
                 { 
                     amount: amountToSync,
                     clicks: clicksToSync,

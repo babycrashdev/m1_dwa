@@ -1,5 +1,5 @@
 import { watch, computed } from 'vue';
-import { useBrushPanelStore } from '../../stores/rplace/brushPanel.ts';
+import { useBrushPanelStore } from '../../stores/rplace/brushPanel';
 import { storeToRefs } from 'pinia';
 
 export function useBrushToggle(shape: 'square' | 'circle' = 'square') {

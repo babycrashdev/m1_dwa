@@ -5,7 +5,7 @@
 </template>
 
 <script setup lang="ts">
-import { useRPlaceBoard } from '../../scripts/rplace/rplaceBoard.ts';
+import { useRPlaceBoard } from '../../scripts/rplace/rplaceBoard';
 
 const { 
   canvasRef, 

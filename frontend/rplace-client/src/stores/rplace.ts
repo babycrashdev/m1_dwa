@@ -7,6 +7,7 @@ import { useGameStore } from './clicker/game';
 import { useServerStore } from './common/serverStore';
 import { useScoreboardStore } from './rplace/scoreboard';
 import { useStatsStore } from './stats';
+import { API_URL, WS_URL } from '../config/env';
  
 let soldeTimer: any = null;
 
@@ -47,7 +48,7 @@ export const useRPlaceStore = defineStore('rplace', {
     async fetchConfig() {
       if (this.gridSize > 0) return;
       try {
-        const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/config/rplace`);
+        const response = await axios.get(`${API_URL}/api/config/rplace`);
         this.gridSize = response.data.gridSize;
         this.pixels = Array.from({ length: this.gridSize * this.gridSize }, (_, i) => ({
           x: i % this.gridSize,
@@ -73,7 +74,7 @@ export const useRPlaceStore = defineStore('rplace', {
       if (this.gridSize === 0) await this.fetchConfig();
 
       try {
-        const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/pixels`);
+        const response = await axios.get(`${API_URL}/api/pixels`);
         if (Array.isArray(response.data)) {
           response.data.forEach((pixel: any) => {
             const index = pixel.y * this.gridSize + pixel.x;
@@ -107,7 +108,7 @@ export const useRPlaceStore = defineStore('rplace', {
       const serverStore = useServerStore();
 
       this.stompClient = new Client({
-        brokerURL: import.meta.env.VITE_WS_URL,
+        brokerURL: WS_URL,
         connectHeaders: connectHeaders,
         onConnect: () => {
           console.log(authStore.token ? 'Connecté au WebSocket (Authentifié)' : 'Connecté au WebSocket (Anonyme)');
@@ -225,7 +226,7 @@ export const useRPlaceStore = defineStore('rplace', {
       const authStore = useAuthStore();
       if (!authStore.isAuthenticated) return;
       try {
-        const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/user/rplace/colors/owned`, {
+        const response = await axios.get(`${API_URL}/api/user/rplace/colors/owned`, {
           headers: { Authorization: `Bearer ${authStore.token}` }
         });
         this.ownedColors = response.data;
@@ -238,7 +239,7 @@ export const useRPlaceStore = defineStore('rplace', {
       const authStore = useAuthStore();
       const gameStore = useGameStore();
       try {
-        await axios.post(`${import.meta.env.VITE_API_URL}/api/user/rplace/colors/buy`,
+        await axios.post(`${API_URL}/api/user/rplace/colors/buy`,
           { color },
           { headers: { Authorization: `Bearer ${authStore.token}` } }
         );

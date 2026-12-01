@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import axios from 'axios';
 import { useAppStore } from '../app';
+import { API_URL } from '../../config/env';
 
 export const useServerStore = defineStore('server', () => {
     const isOnline = ref(true);
@@ -40,7 +41,7 @@ export const useServerStore = defineStore('server', () => {
         console.log('[ServerSecurity] Démarrage du polling de reconnexion...');
         pollingIntervalId.value = window.setInterval(async () => {
             try {
-                await axios.get(`${import.meta.env.VITE_API_URL}/api/config/tips`);
+                await axios.get(`${API_URL}/api/config/tips`);
                 reportSuccess();
             } catch (error) {
                 console.log('[ServerSecurity] Tentative de reconnexion... (Serveur toujours indisponible)');

@@ -21,7 +21,7 @@
 </template>
 
 <script setup lang="ts">
-import { useRPlaceStore } from '../../stores/rplace.ts';
+import { useRPlaceStore } from '../../stores/rplace';
 import { formatNumber } from '../../scripts/common/formatNumber';
 
 const rplaceStore = useRPlaceStore();

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import axios from 'axios';
 import { useAuthStore } from '../auth';
+import { API_URL } from '../../config/env';
 
 export type SortKey = 'moneys' | 'totalUpgradeLevels' | 'unlockedSlots' | 'totalPixels' | 'pixelRecord';
 
@@ -31,7 +32,7 @@ export const useScoreboardStore = defineStore('scoreboard', () => {
         isLoading.value = true;
         try {
             const response = await axios.get(
-                `${import.meta.env.VITE_API_URL}/api/scoreboard`,
+                `${API_URL}/api/scoreboard`,
                 { headers: { Authorization: `Bearer ${authStore.token}` } }
             );
             entries.value = response.data;
