@@ -104,4 +104,76 @@ class WebSocketSecurityTest {
 
         assertThat(interceptor.preSend(allowedMsg, messageChannel)).isNotNull();
     }
+
+    @Test
+    void subscribeShouldAllowAuthenticatedUserOnGlobalChatAndUserErrorQueue() {
+        UsernamePasswordAuthenticationToken aliceAuth = new UsernamePasswordAuthenticationToken(
+                "alice", null, List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+
+        StompHeaderAccessor chatAccessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        chatAccessor.setDestination("/topic/chat");
+        chatAccessor.setUser(aliceAuth);
+        Message<byte[]> chatMsg = MessageBuilder.createMessage(new byte[0], chatAccessor.getMessageHeaders());
+        assertThat(interceptor.preSend(chatMsg, messageChannel)).isNotNull();
+
+        StompHeaderAccessor errorQueueAccessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        errorQueueAccessor.setDestination("/user/queue/chat-errors");
+        errorQueueAccessor.setUser(aliceAuth);
+        Message<byte[]> errorQueueMsg = MessageBuilder.createMessage(new byte[0], errorQueueAccessor.getMessageHeaders());
+        assertThat(interceptor.preSend(errorQueueMsg, messageChannel)).isNotNull();
+    }
+
+    @Test
+    void subscribeShouldRejectUnauthenticatedUserOnChatTopic() {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setDestination("/topic/chat");
+        Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThatThrownBy(() -> interceptor.preSend(message, messageChannel))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void subscribeShouldRejectDirectQueueOrOtherUserErrorQueue() {
+        UsernamePasswordAuthenticationToken aliceAuth = new UsernamePasswordAuthenticationToken(
+                "alice", null, List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+
+        StompHeaderAccessor directQueueAccessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        directQueueAccessor.setDestination("/queue/chat-errors");
+        directQueueAccessor.setUser(aliceAuth);
+        Message<byte[]> directQueueMsg = MessageBuilder.createMessage(new byte[0], directQueueAccessor.getMessageHeaders());
+
+        assertThatThrownBy(() -> interceptor.preSend(directQueueMsg, messageChannel))
+                .isInstanceOf(AccessDeniedException.class);
+
+        StompHeaderAccessor otherUserQueueAccessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        otherUserQueueAccessor.setDestination("/user/bob/queue/chat-errors");
+        otherUserQueueAccessor.setUser(aliceAuth);
+        Message<byte[]> otherUserQueueMsg = MessageBuilder.createMessage(new byte[0], otherUserQueueAccessor.getMessageHeaders());
+
+        assertThatThrownBy(() -> interceptor.preSend(otherUserQueueMsg, messageChannel))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void sendShouldRejectUnauthenticatedUserAndAllowAuthenticatedUserOnChat() {
+        StompHeaderAccessor anonAccessor = StompHeaderAccessor.create(StompCommand.SEND);
+        anonAccessor.setDestination("/app/chat");
+        Message<byte[]> anonMsg = MessageBuilder.createMessage(new byte[0], anonAccessor.getMessageHeaders());
+
+        assertThatThrownBy(() -> interceptor.preSend(anonMsg, messageChannel))
+                .isInstanceOf(AccessDeniedException.class);
+
+        UsernamePasswordAuthenticationToken aliceAuth = new UsernamePasswordAuthenticationToken(
+                "alice", null, List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+        StompHeaderAccessor authAccessor = StompHeaderAccessor.create(StompCommand.SEND);
+        authAccessor.setDestination("/app/chat");
+        authAccessor.setUser(aliceAuth);
+        Message<byte[]> authMsg = MessageBuilder.createMessage(new byte[0], authAccessor.getMessageHeaders());
+
+        assertThat(interceptor.preSend(authMsg, messageChannel)).isNotNull();
+    }
 }
