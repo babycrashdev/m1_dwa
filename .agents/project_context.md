@@ -1,6 +1,6 @@
 # Contexte Technique de Référence — `m1_dwa` (*RplaceClicker*)
 
-> **Dernière mise à jour** : `2026-12-01` (Branche `deploy` depuis `dev_damien` : configuration Cloudflare Workers Static Assets `rplace.babycrash.fr`, job CI `deploy-frontend`, documentation Cloudflare Tunnel `api-rplace.babycrash.fr`, `EN ATTENTE DNS`).
+> **Dernière mise à jour** : `2026-12-06` (**Palier 1** implémenté sur `feat/palier-1-territoires` : carte à 6 biomes déterministes `biomeSeed: 42`, Capitales rayon `10`, contiguïté 4-voisins, multiplicateurs `MONTAGNE ×2`/`MER ×3`, canal erreur WS `/topic/errors/{username}`, rendu Canvas 4 passes, `34` tests backend).
 
 ---
 
@@ -41,7 +41,7 @@
 | Web & Sécurité | `spring-boot-starter-web`, `spring-boot-starter-security` (`6.2.2`), `spring-boot-starter-websocket` (STOMP) | `pom.xml:24-27,33-36,47-50` |
 | JWT | `io.jsonwebtoken:jjwt-{api,impl,jackson}:0.12.5` | `pom.xml:51-67` |
 | Outils & Config | `org.projectlombok:lombok` (`1.18.30`, `optional=true`), `SnakeYAML 2.2`, `Jackson 2.15.4`, `Logback 1.4.14` | `pom.xml:42-46,72-96`, `mvn dependency:tree` |
-| Test | `spring-boot-starter-test` (`JUnit 5.10.2`, `Mockito 5.7.0`, `AssertJ 3.24.2`) — **4 classes / 21 tests** (`AuthSecurityTest`, `ClickerAntiCheatTest`, `PixelSecurityTest`, `WebSocketSecurityTest`) | `pom.xml:37-41`, `src/test/java/com/example/m1dwa/` |
+| Test | `spring-boot-starter-test` (`JUnit 5.10.2`, `Mockito 5.7.0`, `AssertJ 3.24.2`) — **6 classes / 34 tests** (`AuthSecurityTest`, `BiomeGeneratorTest`, `ClickerAntiCheatTest`, `PixelSecurityTest`, `TerritoryRulesTest`, `WebSocketSecurityTest`) | `pom.xml:37-41`, `src/test/java/com/example/m1dwa/` |
 | Actuator | `spring-boot-starter-actuator` (`GET /actuator/health` public, `show-details=never`) | `pom.xml`, `application.properties`, `SecurityConfig.java` |
 | Absents notables | `spring-boot-starter-validation`, Flyway/Liquibase, H2, OpenAPI/Swagger | `pom.xml` |
 
@@ -72,7 +72,7 @@
 
 ### 3.1 Vue d'ensemble
 Application web hybride combinant :
-1. **Grille collaborative `r/place`** (`gridSize: 100`, soit 10 000 pixels blancs initialisés en BDD par `DatabaseInitService`, `backend/rplaceserv/src/main/resources/config.yml:3`, `DatabaseInitService.java:25-65`) avec placement unitaire/pinceau temps réel via STOMP WebSocket, cooldown de 1 s (`PixelService.java:56`), prix dynamique des pixels (`initialPrice: 10`, `+5` par écrasement), achat de pinceaux et de couleurs pastel, pipette et scoreboard temps réel.
+1. **Grille collaborative `r/place` (Palier 1 — Carte à Biomes, Capitales & Territoires Contigus)** (`gridSize: 100`, `biomeSeed: 42`, soit 10 000 pixels avec biome déterministe `PLAINE`/`FORET`/`DESERT`/`GLACE`/`MONTAGNE`/`MER` générés par `BiomeGenerator` dans `DatabaseInitService`, `backend/rplaceserv/src/main/resources/config.yml`). Règles : pose initiale d'une Capitale (`1 pixel`, rayon de Tchebychev `> 10` par rapport aux Capitales existantes), expansion par contiguïté 4-voisins (sans wrap sur les bords `[0, gridSize - 1]`), protection des Capitales ennemies, multiplicateurs de coût biome (`MONTAGNE ×2`, `MER ×3`, autres `×1`), cooldown de 1 s, prix de base (`initialPrice: 10`, `+5` par écrasement), achat de pinceaux et de couleurs pastel, pipette et scoreboard temps réel. *(Mise en prod Palier 1 : arrêter le backend, exécuter `TRUNCATE TABLE pixels;` via `backend/scripts/reset_pixels_palier1.sql`, puis redémarrer.)*
 2. **Jeu incrémental `Clicker` (carte logistique de ville)** : 12 slots de carte (`config.yml:9-12`), 7 bâtiments (`BUILDING`) + 8 livreurs/ouvriers (`WORKER`) configurés dans `src/main/resources/upgrades/*.yml`, génération de colis/drones et synchronisation périodique vers le backend pour financer la grille `r/place`.
 
 ### 3.2 Backend Spring Boot (`backend/rplaceserv/src/main/java/com/example/m1dwa/`)
@@ -87,7 +87,7 @@ Application web hybride combinant :
 | `users` | `User` | `id` (PK), `username` (UK), `password`, `age`, `country`, `lastPixelPlacedAt`, `lastClickerSyncAt` ; `@OneToOne` `wallet`, `userStats` | `User.java:13-55` |
 | `wallets` | `Wallet` | `id` (PK), `user_id` (FK), `moneys`, `pixelRecordSeconds` | `Wallet.java:9-33` |
 | `user_stats` | `UserStats` | `id` (PK), `user_id` (FK), 8 compteurs (`totalPixelsPlaced`, `timesOverwritten`, `totalClicks`, `totalParcelsGenerated`, `totalMoneyGenerated`, `totalMoneySpent`, `mostExpensivePixelPrice`, `totalGameTimeSeconds`) | `UserStats.java:9-55` |
-| `pixels` | `Pixel` | `id` (PK), `x`, `y`, `color`, `lastModifiedAt`, `price` (défaut `10`), `user_id` (`lastModifiedBy`) | `Pixel.java:9-44` |
+| `pixels` | `Pixel` | `id` (PK), `x`, `y` (UK `(x,y)`), `color`, `lastModifiedAt`, `price` (défaut `10`), `user_id` (`lastModifiedBy`, index `idx_pixels_user_id`), `biome` (`Biome` enum string, défaut `PLAINE`), `is_capital` (`boolean`, défaut `false`) | `Pixel.java`, `Biome.java` |
 | `slots` | `Slot` | `id` (PK), `user_id` (FK), `slotIndex`, `unlocked`, `buildingType`, `lastBoostAt`, `lastAutoBonusAt`, `parcelPresent` | `Slot.java:11-49` |
 | `upgrades` | `Upgrade` | `id` (PK), `user_id` (FK), `type`, `level`, `efficiencyLevel`, `productionLevel` ; UK `(user_id, type)` | `Upgrade.java:9-41` |
 | `brush` | `Brush` | `id` (PK), `user_id` (FK), `brushUpgrade` (`varchar(20)`) | `Brush.java:9-34` |
@@ -107,9 +107,9 @@ Application web hybride combinant :
   - `GET /api/user/clicker/state`, `POST /api/user/clicker/upgrade`, `POST /api/user/clicker/sync` (`ClickerController.java:23-48`)
   - `GET /api/user/clicker/map`, `POST /api/user/clicker/map/{unlock,place,boost,boost-all,destroy,parcel-spawned,parcel-collected}` (`MapController.java:24-83`)
 - **WebSocket STOMP** (`WebSocketConfig.java:20-38`, `PixelWSController.java:21-46`) :
-  - Handshake : `/ws` exposé **avec SockJS ET en WebSocket natif brut** (le frontend utilise **uniquement le WebSocket natif** via `@stomp/stompjs` sans `sockjs-client`, `frontend/rplace-client/src/stores/rplace.ts:110`).
+  - Handshake : `/ws` exposé **uniquement en WebSocket natif brut** (SockJS supprimé, utilisé par `@stomp/stompjs`, `frontend/rplace-client/src/stores/rplace.ts`).
   - Publications client (`/app/*`) : `/app/place`, `/app/place-brush`.
-  - Souscriptions serveur (`/topic/*`) : `/topic/board`, `/topic/scoreboard`, `/topic/stats/{username}`.
+  - Souscriptions serveur (`/topic/*`) : `/topic/board`, `/topic/scoreboard`, `/topic/stats/{username}`, `/topic/errors/{username}` (erreurs de placement ciblées, restreintes à l'utilisateur authentifié dans `AuthChannelInterceptor`).
 
 ### 3.5 Frontend Vue 3 (`frontend/rplace-client/src/`)
 - **108 fichiers dans `src/`** : `main.ts`, `App.vue`, `plugins/axios.ts`, 20 assets, 23 composants `.vue` (`Clicker`, `RPlace`, `Register`, `Rules` + `clicker/*`, `common/*`, `rplace/*`), 13 stores Pinia (`app`, `auth`, `rplace`, `stats` + `clicker/*`, `common/*`, `rplace/*`), 24 scripts `.ts`, 25 feuilles CSS.
@@ -193,15 +193,15 @@ m1_dwa/
 
 ## 7. Commandes exactes de build, exécution et tests
 
-| Cible | Action | Commande exacte | Statut au `2026-12-01` & Notes |
+| Cible | Action | Commande exacte | Statut au `2026-12-06` & Notes |
 |---|---|---|---|
-| Backend | Compiler (+ test-compile) | `cd backend/rplaceserv && mvn -B test-compile` (avec JDK 17) | **PASS** (exit `0`, 58 classes compilées release 17, 4 classes de test). |
-| Backend | Lancer les tests & verify | `cd backend/rplaceserv && mvn -B verify` (avec JDK 17) | **PASS** (exit `0` — `Tests run: 21, Failures: 0, Errors: 0, Skipped: 0`). |
+| Backend | Compiler (+ test-compile) | `cd backend/rplaceserv && mvn -B test-compile` (avec JDK 17) | **PASS** (exit `0`, 60 classes compilées release 17, 6 classes de test). |
+| Backend | Lancer les tests & verify | `cd backend/rplaceserv && mvn -B verify` (avec JDK 17) | **PASS** (exit `0` — `Tests run: 34, Failures: 0, Errors: 0, Skipped: 0`). |
 | Backend | Packager le JAR | `cd backend/rplaceserv && mvn clean package` | Inclus dans `mvn -B verify` et dans le `Dockerfile` multi-stage. |
 | Infra | Build & lancer BDD + Backend Docker | `cp backend/.env.example backend/.env && cd backend && docker compose up -d --build` | **PASS** (`docker compose build` et démarrage isolé contre `mariadb:11.4` validés le `2026-12-01`). |
 | Frontend | Installer dépendances | `cd frontend/rplace-client && npm ci` | **PASS** (exit `0`, 185 packages installés). |
 | Frontend | Configurer env & dev server | `cp frontend/rplace-client/.env.example frontend/rplace-client/.env && cd frontend/rplace-client && npm run dev` | Port `5173`. |
-| Frontend | Vérifier types TS / Build prod | `cd frontend/rplace-client && npm run type-check && npm run build` | **PASS** (exit `0`, 199 modules, 15 sprites `building/*.png` dans `dist/assets/`). |
+| Frontend | Vérifier types TS / Build prod | `cd frontend/rplace-client && npm run type-check && npm run build-only` | **PASS** (exit `0`, 200 modules, 15 sprites `building/*.png` dans `dist/assets/`). |
 | Frontend | Preview build | `cd frontend/rplace-client && npm run preview` | Non exécuté localement. |
 | Lint / Tests Front | Lint ou tests unitaires/E2E | *(aucun script dans `package.json:6-12`)* | **Inexistant**. |
 | Scripts DB | Connexion / Diagramme ER | `backend/connectdb.sh` (`usql`) ; `backend/updateDiagramDB.sh` (`podman`) | **`NON VÉRIFIÉ`** (`usql` et `podman` absents sur l'hôte). |
