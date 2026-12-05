@@ -42,6 +42,13 @@ public class GlobalExceptionHandler {
                 .body(Map.of("error", "NOT_FOUND", "message", message));
     }
 
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<Map<String, String>> handleConflict(ConflictException ex) {
+        String message = ex.getMessage() != null ? ex.getMessage() : "Conflit avec une ressource existante";
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(Map.of("error", "CONFLICT", "message", message));
+    }
+
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<Map<String, String>> handleRuntimeException(RuntimeException ex) {
         String message = ex.getMessage() != null ? ex.getMessage() : "Erreur de traitement";

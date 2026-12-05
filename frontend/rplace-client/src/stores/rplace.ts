@@ -8,6 +8,7 @@ import { useGameStore } from './clicker/game';
 import { useServerStore } from './common/serverStore';
 import { useScoreboardStore } from './rplace/scoreboard';
 import { useStatsStore } from './stats';
+import { useChatStore } from './chat';
 import { API_URL, WS_URL } from '../config/env';
  
 let soldeTimer: any = null;
@@ -150,6 +151,9 @@ export const useRPlaceStore = defineStore('rplace', {
 
           const statsStore = useStatsStore();
           statsStore.subscribeToMyStats();
+
+          const chatStore = useChatStore();
+          chatStore.subscribeToChat();
         },
         onStompError: (frame) => {
           console.error('[ServerSecurity] Erreur STOMP', frame);
@@ -174,6 +178,7 @@ export const useRPlaceStore = defineStore('rplace', {
 
     disconnectWebSocket() {
       isIntentionalDisconnect = true;
+      useChatStore().resetSession();
       if (this.stompClient) {
         this.stompClient.deactivate();
         this.stompClient = null;

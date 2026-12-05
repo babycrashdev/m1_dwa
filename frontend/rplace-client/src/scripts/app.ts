@@ -94,6 +94,7 @@ export function useApp() {
 
   const showStatsModal = ref(false);
   const statsUsername = ref('');
+  const showTeamModal = ref(false);
 
   const openStats = (username: string) => {
     statsUsername.value = username;
@@ -104,6 +105,18 @@ export function useApp() {
     showStatsModal.value = false;
   };
 
+  const openTeamModal = () => {
+    if (!authStore.isAuthenticated) {
+      showAuth.value = true;
+      return;
+    }
+    showTeamModal.value = true;
+  };
+
+  const closeTeamModal = () => {
+    showTeamModal.value = false;
+  };
+
   return {
     showAuth,
     currentView,
@@ -112,6 +125,9 @@ export function useApp() {
     showStatsModal,
     statsUsername,
     openStats,
-    closeStats
+    closeStats,
+    showTeamModal,
+    openTeamModal,
+    closeTeamModal
   };
 }

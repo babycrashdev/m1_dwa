@@ -111,6 +111,13 @@
   border-color: rgba(255, 255, 255, 0.3);
 }
 
+.user-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .country {
   font-size: 0.75rem;
   color: rgba(255, 255, 255, 0.5);
@@ -118,6 +125,20 @@
   padding: 1px 6px;
   border-radius: 4px;
   width: fit-content;
+}
+
+.team-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #e9d5ff;
+  background: rgba(168, 85, 247, 0.25);
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  padding: 1px 6px;
+  border-radius: 4px;
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .login-text {

@@ -35,3 +35,10 @@
     width: 450px;
 }
 
+.area-chat {
+    position: fixed;
+    bottom: 25px;
+    left: 25px;
+    z-index: 950;
+}
+
