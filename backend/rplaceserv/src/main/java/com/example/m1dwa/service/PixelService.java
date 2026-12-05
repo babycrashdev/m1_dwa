@@ -216,7 +216,9 @@ public class PixelService {
                     pixel.getColor(),
                     pixel.getPrice(),
                     user.getUsername(),
-                    pixel.getLastModifiedAt()));
+                    pixel.getLastModifiedAt(),
+                    pixel.getBiome(),
+                    pixel.isCapital()));
         }
 
         if (!placedPixels.isEmpty()) {

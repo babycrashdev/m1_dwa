@@ -44,6 +44,7 @@ public class GameConfigService {
                 rplaceConfig.setGridSize((Integer) rplace.get("gridSize"));
                 rplaceConfig.setInitialPrice(Long.valueOf(rplace.get("initialPrice").toString()));
                 rplaceConfig.setPixelPriceIncrement(Long.valueOf(rplace.get("pixelPriceIncrement").toString()));
+                rplaceConfig.setBiomeSeed(parseSafeLong(rplace.get("biomeSeed"), 42L));
 
                 Map<String, Object> clicker = (Map<String, Object>) data.get("clicker");
                 clickerConfig = new ClickerConfig();
