@@ -59,13 +59,14 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
             log.debug("WebSocket user connecté: {}", username);
         } else if (StompCommand.SUBSCRIBE.equals(command)) {
             String destination = accessor.getDestination();
-            if (destination != null && destination.startsWith("/topic/stats/")) {
-                String targetUsername = destination.substring("/topic/stats/".length());
+            if (destination != null && (destination.startsWith("/topic/stats/") || destination.startsWith("/topic/errors/"))) {
+                String prefix = destination.startsWith("/topic/stats/") ? "/topic/stats/" : "/topic/errors/";
+                String targetUsername = destination.substring(prefix.length());
                 Principal user = accessor.getUser();
                 if (user == null || !targetUsername.equals(user.getName())) {
                     log.warn("Souscription WebSocket refusée vers {} pour l'utilisateur {}",
                             destination, user != null ? user.getName() : "anonyme");
-                    throw new AccessDeniedException("Accès refusé aux statistiques privées d'un autre utilisateur");
+                    throw new AccessDeniedException("Accès refusé au canal privé d'un autre utilisateur");
                 }
             }
         }

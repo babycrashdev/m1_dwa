@@ -2,6 +2,7 @@ package com.example.m1dwa.service;
 
 import com.example.m1dwa.dto.PixelDTO;
 import com.example.m1dwa.dto.PlacePixelRequest;
+import com.example.m1dwa.model.Biome;
 import com.example.m1dwa.model.Brush;
 import com.example.m1dwa.model.Pixel;
 import com.example.m1dwa.model.User;
@@ -148,6 +149,23 @@ public class PixelService {
             return Collections.emptyList();
         }
 
+        boolean hasCapital = pixelRepository.existsByLastModifiedByAndIsCapitalTrue(user);
+        if (!hasCapital) {
+            if (requests.size() > 1) {
+                throw new IllegalArgumentException("Vous devez d'abord poser votre Capitale (1 pixel)");
+            }
+            PlacePixelRequest target = requests.get(0);
+            List<Pixel> capitals = pixelRepository.findByIsCapitalTrue();
+            for (Pixel cap : capitals) {
+                int chebyshevDist = Math.max(Math.abs(target.x() - cap.getX()), Math.abs(target.y() - cap.getY()));
+                if (chebyshevDist <= 10) {
+                    throw new IllegalArgumentException("Trop proche d'une Capitale existante (rayon min. 10 blocs)");
+                }
+            }
+        } else {
+            verifyFourNeighborContiguity(user, requests, gridSize, minX, maxX, minY, maxY, wrappedHorizontally, leftMax, rightMin);
+        }
+
         Wallet wallet = walletRepository.findByUserUsernameWithLock(username)
                 .orElseThrow(() -> new RuntimeException("Wallet non trouvé"));
 
@@ -183,11 +201,23 @@ public class PixelService {
             User previousUser = pixel.getLastModifiedBy();
             LocalDateTime lastModified = pixel.getLastModifiedAt();
 
-            long currentPrice = (pixel.getPrice() > 0) ? pixel.getPrice() : initialPrice;
+            if (!hasCapital && pixel.isCapital()) {
+                throw new IllegalArgumentException("Impossible d'écraser une Capitale existante");
+            }
+            if (hasCapital && pixel.isCapital() && previousUser != null && !previousUser.getId().equals(user.getId())) {
+                throw new IllegalArgumentException("Impossible d'écraser une Capitale ennemie");
+            }
 
-            if (estimatedBalance < currentPrice) {
+            long basePrice = (pixel.getPrice() > 0) ? pixel.getPrice() : initialPrice;
+            Biome biome = pixel.getBiome() != null ? pixel.getBiome() : Biome.PLAINE;
+            long effectiveCost = basePrice * biome.getCostMultiplier();
+
+            if (estimatedBalance < effectiveCost) {
                 log.warn("Solde insuffisant pour {} au pixel ({}, {}): {} < {}", username, request.x(), request.y(),
-                        estimatedBalance, currentPrice);
+                        estimatedBalance, effectiveCost);
+                if (requests.size() == 1) {
+                    throw new IllegalArgumentException("Solde insuffisant (coût : " + effectiveCost + ")");
+                }
                 break;
             }
             if (previousUser != null && lastModified != null && !previousUser.getId().equals(user.getId())) {
@@ -199,14 +229,17 @@ public class PixelService {
                 userStatsService.addTimesOverwritten(previousUser, 1);
             }
 
-            estimatedBalance -= currentPrice;
-            totalCost += currentPrice;
-            if (currentPrice > maxPricePlaced) maxPricePlaced = currentPrice;
+            estimatedBalance -= effectiveCost;
+            totalCost += effectiveCost;
+            if (effectiveCost > maxPricePlaced) maxPricePlaced = effectiveCost;
 
             pixel.setColor(hexColor);
             pixel.setLastModifiedBy(user);
             pixel.setLastModifiedAt(now);
-            pixel.setPrice(currentPrice + priceIncrement);
+            pixel.setPrice(basePrice + priceIncrement);
+            if (!hasCapital) {
+                pixel.setCapital(true);
+            }
 
             pixelsToSave.add(pixel);
 
@@ -221,23 +254,76 @@ public class PixelService {
                     pixel.isCapital()));
         }
 
-        if (!placedPixels.isEmpty()) {
-            pixelRepository.saveAllAndFlush(pixelsToSave);
-
-            int updated = walletRepository.decrementMoneys(user.getId(), totalCost);
-            if (updated == 0) {
-                log.error("Échec de la déduction atomique pour {}: solde insuffisant ou conflit", username);
-                throw new RuntimeException("Solde insuffisant ou erreur de transaction");
-            }
-
-            userStatsService.addPixelsPlaced(user, placedPixels.size(), totalCost, maxPricePlaced);
-            userRepository.updateLastPixelPlacedAt(username, now);
-            log.info("{} pixels placés par {} (total déduit: {})", placedPixels.size(), username, totalCost);
+        if (placedPixels.isEmpty()) {
+            throw new IllegalArgumentException("Solde insuffisant !");
         }
+
+        pixelRepository.saveAllAndFlush(pixelsToSave);
+
+        int updated = walletRepository.decrementMoneys(user.getId(), totalCost);
+        if (updated == 0) {
+            log.error("Échec de la déduction atomique pour {}: solde insuffisant ou conflit", username);
+            throw new RuntimeException("Solde insuffisant ou erreur de transaction");
+        }
+
+        userStatsService.addPixelsPlaced(user, placedPixels.size(), totalCost, maxPricePlaced);
+        userRepository.updateLastPixelPlacedAt(username, now);
+        log.info("{} pixels placés par {} (total déduit: {})", placedPixels.size(), username, totalCost);
 
         scoreboardService.pushScoreboard();
 
         return placedPixels;
+    }
+
+    private void verifyFourNeighborContiguity(
+            User user,
+            List<PlacePixelRequest> requests,
+            int gridSize,
+            int minX,
+            int maxX,
+            int minY,
+            int maxY,
+            boolean wrappedHorizontally,
+            int leftMax,
+            int rightMin) {
+        int qMinY = Math.max(0, minY - 1);
+        int qMaxY = Math.min(gridSize - 1, maxY + 1);
+
+        List<Pixel> ownedNeighbors;
+        if (!wrappedHorizontally) {
+            int qMinX = Math.max(0, minX - 1);
+            int qMaxX = Math.min(gridSize - 1, maxX + 1);
+            ownedNeighbors = pixelRepository.findOwnedInArea(user, qMinX, qMaxX, qMinY, qMaxY);
+        } else {
+            ownedNeighbors = new ArrayList<>();
+            if (leftMax >= 0) {
+                ownedNeighbors.addAll(pixelRepository.findOwnedInArea(
+                        user, 0, Math.min(gridSize - 1, leftMax + 1), qMinY, qMaxY));
+            }
+            if (rightMin < gridSize) {
+                ownedNeighbors.addAll(pixelRepository.findOwnedInArea(
+                        user, Math.max(0, rightMin - 1), gridSize - 1, qMinY, qMaxY));
+            }
+        }
+
+        Set<String> ownedCoords = new HashSet<>();
+        for (Pixel p : ownedNeighbors) {
+            ownedCoords.add(p.getX() + "," + p.getY());
+        }
+
+        for (PlacePixelRequest r : requests) {
+            int x = r.x();
+            int y = r.y();
+            if (ownedCoords.contains(x + "," + y)
+                    || (x > 0 && ownedCoords.contains((x - 1) + "," + y))
+                    || (x + 1 < gridSize && ownedCoords.contains((x + 1) + "," + y))
+                    || (y > 0 && ownedCoords.contains(x + "," + (y - 1)))
+                    || (y + 1 < gridSize && ownedCoords.contains(x + "," + (y + 1)))) {
+                return;
+            }
+        }
+
+        throw new IllegalArgumentException("Vous ne pouvez poser que sur ou à côté de votre territoire");
     }
 
     private boolean canFitOwnedBrush(List<Brush> ownedBrushes, int pixelCount, int xSpan, int ySpan) {
