@@ -1,13 +1,20 @@
 <template>
   <div class="rplace-container">
+    <div
+      v-if="authStore.isAuthenticated && store.isInitialLoaded && !store.hasCapital"
+      class="capital-banner"
+    >
+      👑 Posez votre Capitale (1 pixel, à plus de 10 blocs des autres capitales) pour fonder votre territoire !
+    </div>
+
     <RPlaceBoard v-if="store.gridSize > 0" />
     <div v-if="store.gridSize > 0" class="rplace-ui">
       <CooldownTimer />
     </div>
 
     <div class="area-scoreboard" :class="{ 'is-open': isScoreboardOpen }">
-        <Scoreboard v-if="isScoreboardOpen" @close="isScoreboardOpen = false" />
-        <ScoreboardPreview v-else @open="isScoreboardOpen = true" />
+      <Scoreboard v-if="isScoreboardOpen" @close="isScoreboardOpen = false" />
+      <ScoreboardPreview v-else @open="isScoreboardOpen = true" />
     </div>
   </div>
 </template>
@@ -16,12 +23,14 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useRPlace } from '../scripts/rplace';
+import { useAuthStore } from '../stores/auth';
 import RPlaceBoard from './rplace/RPlaceBoard.vue';
 import CooldownTimer from './rplace/CooldownTimer.vue';
 import Scoreboard from './rplace/Scoreboard.vue';
 import ScoreboardPreview from './rplace/ScoreboardPreview.vue';
 
 const { store } = useRPlace();
+const authStore = useAuthStore();
 const isScoreboardOpen = ref(false);
 </script>
 

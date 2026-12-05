@@ -5,6 +5,7 @@ import { useRPlaceStore } from '../rplace';
 import { useAuthStore } from '../auth';
 import { useGameStore } from '../clicker/game';
 import { API_URL } from '../../config/env';
+import { getEffectivePixelPrice } from '../../scripts/rplace/biomes';
 
 export const useBrushPanelStore = defineStore('brushPanel', () => {
   const rplaceStore = useRPlaceStore();
@@ -56,7 +57,7 @@ export const useBrushPanelStore = defineStore('brushPanel', () => {
 
         if (ny >= 0 && ny < gridSize.value) {
           const index = ny * gridSize.value + nx;
-          total += pixels.value[index]?.price || initialPrice.value;
+          total += getEffectivePixelPrice(pixels.value[index], initialPrice.value);
         }
       }
     }
@@ -131,6 +132,10 @@ export const useBrushPanelStore = defineStore('brushPanel', () => {
   }
 
   function placeBrushPixels(cx: number, cy: number) {
+    if (!rplaceStore.hasCapital) {
+      rplaceStore.triggerSoldePannel("Posez d'abord votre Capitale (1 pixel) !");
+      throw new Error("Capitale requise avant d'utiliser un pinceau");
+    }
     if (cooldownSeconds.value > 0) {
       throw new Error(`Cooldown actif: encore ${cooldownSeconds.value}s`);
     }

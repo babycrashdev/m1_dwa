@@ -2,10 +2,11 @@
 ici il y a eu tellement de modif lors des debbugages et des merges que je sais plus quoi a etait fait a l'ia 
 et quoi a etait fait par moi */
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue';
-import { useRPlaceStore } from '../../stores/rplace';
+import { useRPlaceStore, type PixelData } from '../../stores/rplace';
 import { useAuthStore } from '../../stores/auth';
 import { useBrushPanelStore } from '../../stores/rplace/brushPanel';
 import { usePipetteStore } from '../../stores/rplace/pipette';
+import { getBiomeColor } from './biomes';
 
 export function useRPlaceBoard() {
   const store = useRPlaceStore();
@@ -16,7 +17,6 @@ export function useRPlaceBoard() {
   let ctx: CanvasRenderingContext2D | null = null;
   let animationFrame: number;
 
-
   const offscreenCanvas = document.createElement('canvas');
   let offscreenCtx: CanvasRenderingContext2D | null = null;
 
@@ -26,46 +26,47 @@ export function useRPlaceBoard() {
     offscreenCtx = offscreenCanvas.getContext('2d', { alpha: false });
   };
 
+  const getPixelRenderColor = (pixel?: PixelData): string => {
+    if (pixel?.ownerName) {
+      return pixel.color || '#FFFFFF';
+    }
+    return getBiomeColor(pixel?.biome);
+  };
+
   const updateBuffer = () => {
     if (!offscreenCtx) return;
-    offscreenCtx.fillStyle = '#ffffff';
+    offscreenCtx.fillStyle = getBiomeColor('PLAINE');
     offscreenCtx.fillRect(0, 0, store.gridSize, store.gridSize);
 
     for (let i = 0; i < store.pixels.length; i++) {
       const x = i % store.gridSize;
       const y = Math.floor(i / store.gridSize);
       const pixel = store.pixels[i];
-      if (pixel && pixel.color && pixel.color !== '#ffffff') {
-        offscreenCtx.fillStyle = pixel.color;
+      if (pixel) {
+        offscreenCtx.fillStyle = getPixelRenderColor(pixel);
         offscreenCtx.fillRect(x, y, 1, 1);
       }
     }
   };
 
-  const updatePixelOnBuffer = (x: number, y: number, color: string) => {
-    if (!offscreenCtx || !color) return;
-    offscreenCtx.fillStyle = color;
-    offscreenCtx.fillRect(x, y, 1, 1);
+  const updatePixelOnBuffer = (pixel: PixelData) => {
+    if (!offscreenCtx) return;
+    offscreenCtx.fillStyle = getPixelRenderColor(pixel);
+    offscreenCtx.fillRect(pixel.x, pixel.y, 1, 1);
   };
 
   watch(() => store.isInitialLoaded, (loaded) => {
     if (loaded) updateBuffer();
   });
 
-
   store.$onAction(({ name, args, after }) => {
-    if (name === 'placePixel') {
+    if (name === 'updatePixelFromWS') {
       after(() => {
-        const [x, y] = args as [number, number];
-        updatePixelOnBuffer(x, y, store.selectedColor);
-      });
-    } else if (name === 'updatePixelFromWS') {
-      after(() => {
-        const [data] = args as [any];
+        const [data] = args as [PixelData | PixelData[]];
         if (Array.isArray(data)) {
-          data.forEach((p: any) => updatePixelOnBuffer(p.x, p.y, p.color));
-        } else {
-          updatePixelOnBuffer(data.x, data.y, data.color);
+          data.forEach((p) => updatePixelOnBuffer(p));
+        } else if (data) {
+          updatePixelOnBuffer(data);
         }
       });
     }
@@ -82,7 +83,6 @@ export function useRPlaceBoard() {
   };
 
   const overviewImage = new Image();
-  //overviewImage.src = '/local/FondTemp2.png';
   let isImageLoaded = false;
   overviewImage.onload = () => { isImageLoaded = true; };
 
@@ -99,44 +99,139 @@ export function useRPlaceBoard() {
     });
   };
 
+  const drawCapitalMarker = (context: CanvasRenderingContext2D, x: number, y: number) => {
+    context.save();
+    context.strokeStyle = '#FFD700';
+    context.lineWidth = Math.max(0.08, 1.4 / camera.scale);
+    context.strokeRect(x + 0.06, y + 0.06, 0.88, 0.88);
+
+    // Petite étoile dorée centrée sur la case
+    const cx = x + 0.5;
+    const cy = y + 0.5;
+    const outerR = 0.28;
+    const innerR = 0.12;
+    context.fillStyle = '#FFD700';
+    context.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const angle = (Math.PI / 5) * i - Math.PI / 2;
+      const px = cx + Math.cos(angle) * r;
+      const py = cy + Math.sin(angle) * r;
+      if (i === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
+    }
+    context.closePath();
+    context.fill();
+    context.restore();
+  };
+
   // Réalisé et débuggé grâce à l'IA
   const draw = () => {
     if (!ctx || !canvasRef.value) return;
 
     const dpr = window.devicePixelRatio || 1;
     const rect = canvasRef.value.getBoundingClientRect();
+    const gridSize = store.gridSize;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, canvasRef.value.width / dpr, canvasRef.value.height / dpr);
 
     ctx.translate(Math.round(rect.width / 2 + camera.x), Math.round(rect.height / 2 + camera.y));
     ctx.scale(camera.scale, camera.scale);
-    ctx.translate(-store.gridSize / 2, -store.gridSize / 2);
+    ctx.translate(-gridSize / 2, -gridSize / 2);
 
-    const copyWidth = store.gridSize;
+    const copyWidth = gridSize;
     const viewWidth = rect.width / camera.scale;
+    const viewHeight = rect.height / camera.scale;
     const startCopy = Math.floor((-camera.x / camera.scale - viewWidth / 2) / copyWidth);
     const endCopy = Math.ceil((-camera.x / camera.scale + viewWidth / 2) / copyWidth);
 
+    const worldLeft = -camera.x / camera.scale - viewWidth / 2 + gridSize / 2;
+    const worldRight = -camera.x / camera.scale + viewWidth / 2 + gridSize / 2;
+    const worldTop = -camera.y / camera.scale - viewHeight / 2 + gridSize / 2;
+    const worldBottom = -camera.y / camera.scale + viewHeight / 2 + gridSize / 2;
+
+    const visMinY = Math.max(0, Math.floor(worldTop));
+    const visMaxY = Math.min(gridSize - 1, Math.ceil(worldBottom));
+
     for (let i = startCopy; i <= endCopy; i++) {
-      const offsetX = i * store.gridSize;
+      const offsetX = i * gridSize;
 
       if (camera.scale < 5 && isImageLoaded) {
         ctx.imageSmoothingEnabled = true;
       } else {
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(offscreenCanvas, offsetX, 0, store.gridSize + 0.15, store.gridSize);
+        // Couches 1 & 2 : Fond Biomes (neutre) + Couleur Joueur (possédé)
+        ctx.drawImage(offscreenCanvas, offsetX, 0, gridSize + 0.15, gridSize);
 
+        const visMinX = Math.max(0, Math.floor(worldLeft - offsetX));
+        const visMaxX = Math.min(gridSize - 1, Math.ceil(worldRight - offsetX));
+
+        // Couche 3 : Frontières en pointillés (si taille d'une case >= 4 px)
+        if (camera.scale >= 4 && visMinX <= visMaxX && visMinY <= visMaxY) {
+          ctx.save();
+          ctx.translate(offsetX, 0);
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.lineWidth = Math.max(0.08, 1.5 / camera.scale);
+          ctx.setLineDash([0.25, 0.2]);
+          ctx.beginPath();
+
+          for (let y = visMinY; y <= visMaxY; y++) {
+            const rowOffset = y * gridSize;
+            for (let x = visMinX; x <= visMaxX; x++) {
+              const pixel = store.pixels[rowOffset + x];
+              const owner = pixel?.ownerName;
+
+              if (x + 1 < gridSize) {
+                const rightOwner = store.pixels[rowOffset + x + 1]?.ownerName;
+                if ((owner || rightOwner) && owner !== rightOwner) {
+                  ctx.moveTo(x + 1, y);
+                  ctx.lineTo(x + 1, y + 1);
+                }
+              }
+
+              if (y + 1 < gridSize) {
+                const bottomOwner = store.pixels[(y + 1) * gridSize + x]?.ownerName;
+                if ((owner || bottomOwner) && owner !== bottomOwner) {
+                  ctx.moveTo(x, y + 1);
+                  ctx.lineTo(x + 1, y + 1);
+                }
+              }
+            }
+          }
+
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+
+        // Couche 4 : Marqueur Capitale
+        if (visMinX <= visMaxX && visMinY <= visMaxY) {
+          ctx.save();
+          ctx.translate(offsetX, 0);
+          for (let y = visMinY; y <= visMaxY; y++) {
+            const rowOffset = y * gridSize;
+            for (let x = visMinX; x <= visMaxX; x++) {
+              const pixel = store.pixels[rowOffset + x];
+              if (pixel?.isCapital) {
+                drawCapitalMarker(ctx, x, y);
+              }
+            }
+          }
+          ctx.restore();
+        }
+
+        // Prévisualisation au survol
         if (store.hoveredPixel.x !== -1 && authStore.isAuthenticated && store.cooldownSeconds === 0) {
           ctx.save();
           ctx.translate(offsetX, 0);
           ctx.fillStyle = store.selectedColor;
           ctx.globalAlpha = 0.5;
 
-          if (brushStore.isBrushActive) {
+          if (brushStore.isBrushActive && store.hasCapital) {
             const offset = Math.floor(brushStore.brushSize / 2);
             const cx = store.hoveredPixel.x;
-            const cy = Math.max(offset, Math.min(store.hoveredPixel.y, store.gridSize - 1 - offset));
+            const cy = Math.max(offset, Math.min(store.hoveredPixel.y, gridSize - 1 - offset));
 
             const radiusSq = Math.pow((brushStore.brushSize - 0.5) / 2, 2);
 
@@ -150,7 +245,7 @@ export function useRPlaceBoard() {
                   if (distSq > radiusSq) continue;
                 }
 
-                const nx = ((cx + dx) % store.gridSize + store.gridSize) % store.gridSize;
+                const nx = ((cx + dx) % gridSize + gridSize) % gridSize;
                 const ny = cy + dy;
                 ctx.fillRect(nx + 0.1, ny + 0.1, 0.8, 0.8);
                 ctx.strokeRect(nx, ny, 1, 1);
@@ -168,7 +263,6 @@ export function useRPlaceBoard() {
           ctx.restore();
         }
       }
-
     }
 
     animationFrame = requestAnimationFrame(draw);
@@ -233,9 +327,12 @@ export function useRPlaceBoard() {
 
   // Réalisé et débuggé grâce à l'IA
   const handleMouseUp = (e: MouseEvent) => {
-    //if (camera.isDragging && !camera.dragMoved && camera.scale >= 5) {
     if (camera.isDragging && !camera.dragMoved) {
       const { x, y } = screenToGrid(e.clientX, e.clientY);
+      if (y < 0 || y >= store.gridSize) {
+        camera.isDragging = false;
+        return;
+      }
 
       if (pipetteStore.isActive) {
         const index = y * store.gridSize + x;
@@ -247,7 +344,7 @@ export function useRPlaceBoard() {
 
       if (authStore.isAuthenticated) {
         try {
-          if (brushStore.isBrushActive) {
+          if (brushStore.isBrushActive && store.hasCapital) {
             const offset = Math.floor(brushStore.brushSize / 2);
             const cx = x;
             const cy = Math.max(offset, Math.min(y, store.gridSize - 1 - offset));
@@ -330,8 +427,6 @@ export function useRPlaceBoard() {
 
       await store.fetchInitialBoard();
 
-
-      //store.generateTestGrid();
       updateBuffer();
 
       draw();

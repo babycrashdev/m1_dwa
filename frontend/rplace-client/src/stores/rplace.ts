@@ -9,6 +9,7 @@ import { useServerStore } from './common/serverStore';
 import { useScoreboardStore } from './rplace/scoreboard';
 import { useStatsStore } from './stats';
 import { API_URL, WS_URL } from '../config/env';
+import { getEffectivePixelPrice, type BiomeType } from '../scripts/rplace/biomes';
  
 let soldeTimer: any = null;
 let configPromise: Promise<void> | null = null;
@@ -21,6 +22,8 @@ export interface PixelData {
   price: number;
   ownerName?: string;
   lastModifiedAt?: string;
+  biome?: BiomeType;
+  isCapital?: boolean;
 }
 
 export const useRPlaceStore = defineStore('rplace', {
@@ -45,6 +48,12 @@ export const useRPlaceStore = defineStore('rplace', {
       if (state.hoveredPixel.x === -1 || state.gridSize === 0) return null;
       const index = state.hoveredPixel.y * state.gridSize + state.hoveredPixel.x;
       return state.pixels[index] || null;
+    },
+    hasCapital: (state) => {
+      const authStore = useAuthStore();
+      const username = authStore.user?.username;
+      if (!username) return false;
+      return state.pixels.some((p) => p.isCapital === true && p.ownerName === username);
     }
   },
   actions: {
@@ -60,7 +69,9 @@ export const useRPlaceStore = defineStore('rplace', {
             x: i % this.gridSize,
             y: Math.floor(i / this.gridSize),
             color: '#FFFFFF',
-            price: this.initialPrice
+            price: this.initialPrice,
+            biome: 'PLAINE',
+            isCapital: false
           }));
           console.log(`Configuration récupérée : Grille de ${this.gridSize}x${this.gridSize}`);
         } catch (error) {
@@ -70,7 +81,9 @@ export const useRPlaceStore = defineStore('rplace', {
             x: i % 100,
             y: Math.floor(i / 100),
             color: '#FFFFFF',
-            price: 10
+            price: 10,
+            biome: 'PLAINE',
+            isCapital: false
           }));
         }
       })().finally(() => {
@@ -96,7 +109,9 @@ export const useRPlaceStore = defineStore('rplace', {
                 color: pixel.color,
                 price: pixel.price > 0 ? pixel.price : this.initialPrice,
                 ownerName: pixel.ownerName,
-                lastModifiedAt: pixel.lastModifiedAt
+                lastModifiedAt: pixel.lastModifiedAt,
+                biome: pixel.biome || 'PLAINE',
+                isCapital: Boolean(pixel.isCapital)
               };
             }
           });
@@ -148,6 +163,20 @@ export const useRPlaceStore = defineStore('rplace', {
             }
           });
 
+          if (authStore.user?.username) {
+            this.stompClient?.subscribe(`/topic/errors/${authStore.user.username}`, (message) => {
+              try {
+                const payload = JSON.parse(message.body);
+                const msg = payload?.message || 'Action refusée';
+                this.errorMessage = msg;
+                this.triggerSoldePannel(msg);
+              } catch {
+                this.errorMessage = message.body;
+                this.triggerSoldePannel(message.body);
+              }
+            });
+          }
+
           const statsStore = useStatsStore();
           statsStore.subscribeToMyStats();
         },
@@ -190,7 +219,7 @@ export const useRPlaceStore = defineStore('rplace', {
 
         if (pixelData.ownerName === authStore.user?.username) {
           const oldPixel = this.pixels[index];
-          const pricePaid = oldPixel ? oldPixel.price : 10;
+          const pricePaid = oldPixel ? getEffectivePixelPrice(oldPixel, this.initialPrice) : this.initialPrice;
           gameStore.money -= pricePaid;
           console.log(`Déduction locale : -${pricePaid} moneys. Nouveau solde : ${gameStore.money}`);
         }
@@ -215,7 +244,8 @@ export const useRPlaceStore = defineStore('rplace', {
         throw new Error(`Cooldown actif: encore ${this.cooldownSeconds}s`);
       }
 
-      if (pixel && gameStore.money < pixel.price) {
+      const effectivePrice = getEffectivePixelPrice(pixel, this.initialPrice);
+      if (pixel && gameStore.money < effectivePrice) {
         this.triggerSoldePannel("Solde insuffisant !");
         throw new Error("Solde insuffisant !");
       }
