@@ -185,7 +185,7 @@ export function useRPlaceBoard() {
       } else {
         ctx.imageSmoothingEnabled = false;
         // Couches 1 & 2 : Fond Biomes (neutre) + Couleur Joueur (possédé)
-        ctx.drawImage(offscreenCanvas, offsetX, 0, gridSize + 0.15, gridSize);
+        ctx.drawImage(offscreenCanvas, offsetX, 0, gridSize, gridSize);
 
         const visMinX = Math.max(0, Math.floor(worldLeft - offsetX));
         const visMaxX = Math.min(gridSize - 1, Math.ceil(worldRight - offsetX));
@@ -199,11 +199,19 @@ export function useRPlaceBoard() {
           ctx.setLineDash([0.25, 0.2]);
           ctx.beginPath();
 
-          for (let y = visMinY; y <= visMaxY; y++) {
+          const borderMinX = Math.max(0, visMinX - 1);
+          const borderMinY = Math.max(0, visMinY - 1);
+
+          for (let y = borderMinY; y <= visMaxY; y++) {
             const rowOffset = y * gridSize;
-            for (let x = visMinX; x <= visMaxX; x++) {
+            for (let x = borderMinX; x <= visMaxX; x++) {
               const pixel = store.pixels[rowOffset + x];
               const owner = pixel?.ownerName;
+
+              if (x === 0 && owner) {
+                ctx.moveTo(0, y);
+                ctx.lineTo(0, y + 1);
+              }
 
               if (x + 1 < gridSize) {
                 const rightOwner = store.pixels[rowOffset + x + 1]?.ownerName;
@@ -211,6 +219,14 @@ export function useRPlaceBoard() {
                   ctx.moveTo(x + 1, y);
                   ctx.lineTo(x + 1, y + 1);
                 }
+              } else if (owner) {
+                ctx.moveTo(gridSize, y);
+                ctx.lineTo(gridSize, y + 1);
+              }
+
+              if (y === 0 && owner) {
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x + 1, 0);
               }
 
               if (y + 1 < gridSize) {
@@ -219,6 +235,9 @@ export function useRPlaceBoard() {
                   ctx.moveTo(x, y + 1);
                   ctx.lineTo(x + 1, y + 1);
                 }
+              } else if (owner) {
+                ctx.moveTo(x, gridSize);
+                ctx.lineTo(x + 1, gridSize);
               }
             }
           }
