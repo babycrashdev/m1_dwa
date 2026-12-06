@@ -3,6 +3,7 @@ rplace:
   gridSize: 100
   initialPrice: 10
   pixelPriceIncrement: 5
+  biomeSeed: 42
 
 clicker:
   syncIntervalMs: 10000

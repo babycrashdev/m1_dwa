@@ -6,6 +6,8 @@
       locked: !slotData?.unlocked, 
       empty: slotData?.unlocked && !slotData?.buildingType,
       occupied: slotData?.buildingType,
+      broken: isBroken,
+      deployed: isDeployed && !isBroken,
       'picker-open': showPicker || showMenu
     }"
     @click="handleClick"
@@ -50,7 +52,7 @@
             :style="{ 
               strokeDasharray: '100', 
               strokeDashoffset: isBoosting ? (100 - progressPercent) : ((slotData?.parcelPresent || progressPercent >= 99.9) ? 0 : 100 - progressPercent),
-              stroke: isBoosting ? 'url(#flameGradient)' : ((slotData?.parcelPresent || progressPercent >= 99.9) ? '#2ecc71' : '#4facfe')
+              stroke: isBroken ? '#ef4444' : (isBoosting ? 'url(#flameGradient)' : ((slotData?.parcelPresent || progressPercent >= 99.9) ? '#2ecc71' : '#4facfe'))
             }"
           />
         </svg>
@@ -60,7 +62,13 @@
         <img :src="getSpriteUrl(slotData.buildingType)" :alt="slotData.buildingType" />
       </div>
 
-
+      <div v-if="isBroken" class="slot-status-badge status-broken">CASSÉ</div>
+      <div v-else-if="isDeployed && deployedStructure" class="slot-status-badge status-deployed">
+        Sur r/place ({{ deployedStructure.hp }}/{{ deployedStructure.maxHp }})
+      </div>
+      <div v-else-if="isDeployed" class="slot-status-badge status-deployed">
+        Sur r/place
+      </div>
     </div>
 
     <div v-if="showPicker" class="building-picker-overlay" :class="{ 'bottom-position': slotIndex >= 7 }" @click.stop="showPicker = false">
@@ -96,17 +104,41 @@
 
     <div v-if="showMenu" class="slot-menu-overlay" :class="{ 'bottom-position': slotIndex >= 7 }" @click.stop="showMenu = false">
       <div class="menu-card" @click.stop>
-        <button 
-          class="menu-btn boost" 
-          :class="{ 
-            disabled: isBoosting || cooldown > 0,
-            'active-boost': isBoosting,
-            'cooldown-boost': cooldown > 0
-          }"
-          @click="boost"
-        >
-          {{ isBoosting ? '🚀 Boost Actif' : (cooldown > 0 ? `⏳ ${formatTime(cooldown/1000)}` : '🚀 BOOST PRODUCTION') }}
-        </button>
+        <template v-if="isBroken">
+          <div class="menu-status-warning">⚠️ Bâtiment détruit sur r/place</div>
+          <button
+            class="menu-btn repair"
+            :disabled="gameStore.money < repairCost"
+            @click="repair"
+          >
+            🔧 Réparer (50% · ✨ {{ formatNumber(repairCost) }})
+          </button>
+        </template>
+        <template v-else>
+          <div v-if="isDeployed && deployedStructure" class="menu-status-deployed">
+            ✅ Sur r/place ({{ deployedStructure.hp }}/{{ deployedStructure.maxHp }} PV)
+          </div>
+          <button
+            v-else
+            class="menu-btn deploy"
+            @click="deployOnRplace"
+          >
+            🗺️ Déployer sur r/place ({{ buildingSize }}×{{ buildingSize }})
+          </button>
+
+          <button 
+            class="menu-btn boost" 
+            :class="{ 
+              disabled: isBoosting || cooldown > 0,
+              'active-boost': isBoosting,
+              'cooldown-boost': cooldown > 0
+            }"
+            @click="boost"
+          >
+            {{ isBoosting ? '🚀 Boost Actif' : (cooldown > 0 ? `⏳ ${formatTime(cooldown/1000)}` : '🚀 BOOST PRODUCTION') }}
+          </button>
+        </template>
+
         <button class="menu-btn destroy" @click="destroy">🗑️ Détruire le bâtiment</button>
       </div>
     </div>
@@ -126,11 +158,17 @@ const props = defineProps<{
 const {
   mapStore,
   upgradeStore,
+  gameStore,
   showPicker,
   showMenu,
   handleMouseEnter,
   handleMouseLeave,
   slotData,
+  isBroken,
+  isDeployed,
+  deployedStructure,
+  buildingSize,
+  repairCost,
   isBoosting,
   cooldown,
   progressPercent,
@@ -139,6 +177,8 @@ const {
   placeBuilding,
   boost,
   destroy,
+  repair,
+  deployOnRplace,
   formatNumber,
   formatTime,
   getIcon,

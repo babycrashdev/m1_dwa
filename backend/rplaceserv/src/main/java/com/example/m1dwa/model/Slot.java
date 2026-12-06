@@ -46,4 +46,7 @@ public class Slot {
 
     @Column(nullable = false)
     private boolean parcelPresent = false;
+
+    @Column(nullable = false)
+    private boolean broken = false;
 }

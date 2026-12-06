@@ -2,13 +2,16 @@ package com.example.m1dwa.service;
 
 import com.example.m1dwa.dto.PixelDTO;
 import com.example.m1dwa.dto.PlacePixelRequest;
+import com.example.m1dwa.model.Biome;
 import com.example.m1dwa.model.Brush;
 import com.example.m1dwa.model.Pixel;
+import com.example.m1dwa.model.Structure;
 import com.example.m1dwa.model.User;
 import com.example.m1dwa.model.Wallet;
 import com.example.m1dwa.repository.BrushRepository;
 import com.example.m1dwa.repository.ColorRepository;
 import com.example.m1dwa.repository.PixelRepository;
+import com.example.m1dwa.repository.StructureRepository;
 import com.example.m1dwa.repository.UserRepository;
 import com.example.m1dwa.repository.WalletRepository;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +50,7 @@ public class PixelService {
     private final WalletRepository walletRepository;
     private final ColorRepository colorRepository;
     private final BrushRepository brushRepository;
+    private final StructureRepository structureRepository;
     private final GameConfigService gameConfigService;
     private final ScoreboardService scoreboardService;
     private final UserStatsService userStatsService;
@@ -142,14 +146,40 @@ public class PixelService {
             throw new IllegalArgumentException("Pinceau requis non possédé pour cette forme ou taille");
         }
 
+        Wallet wallet = walletRepository.findByUserUsernameWithLock(username)
+                .orElseThrow(() -> new RuntimeException("Wallet non trouvé"));
+
+        List<Structure> activeStructures = structureRepository.findAll();
+        validateNoStructureOverlap(requests, activeStructures);
+
         LocalDateTime now = LocalDateTime.now();
-        if (user.getLastPixelPlacedAt() != null && user.getLastPixelPlacedAt().plusSeconds(1).isAfter(now)) {
-            log.warn("Cooldown actif pour l'utilisateur {}", username);
+        long carrossierCount = activeStructures.stream()
+                .filter(s -> s.getOwner() != null && user.getId().equals(s.getOwner().getId())
+                        && "CARROSSIER".equalsIgnoreCase(s.getBuildingType()))
+                .count();
+        long cooldownMs = Math.max(400L, 1000L - carrossierCount * 200L);
+        if (user.getLastPixelPlacedAt() != null
+                && user.getLastPixelPlacedAt().plusNanos(cooldownMs * 1_000_000L).isAfter(now)) {
+            log.warn("Cooldown actif pour l'utilisateur {} ({} ms)", username, cooldownMs);
             return Collections.emptyList();
         }
 
-        Wallet wallet = walletRepository.findByUserUsernameWithLock(username)
-                .orElseThrow(() -> new RuntimeException("Wallet non trouvé"));
+        boolean hasCapital = pixelRepository.existsByLastModifiedByAndIsCapitalTrue(user);
+        if (!hasCapital) {
+            if (requests.size() > 1) {
+                throw new IllegalArgumentException("Vous devez d'abord poser votre Capitale (1 pixel)");
+            }
+            PlacePixelRequest target = requests.get(0);
+            List<Pixel> capitals = pixelRepository.findByIsCapitalTrue();
+            for (Pixel cap : capitals) {
+                int chebyshevDist = Math.max(Math.abs(target.x() - cap.getX()), Math.abs(target.y() - cap.getY()));
+                if (chebyshevDist <= 10) {
+                    throw new IllegalArgumentException("Trop proche d'une Capitale existante (rayon min. 10 blocs)");
+                }
+            }
+        } else {
+            verifyFourNeighborContiguity(user, requests, gridSize, minX, maxX, minY, maxY, wrappedHorizontally, leftMax, rightMin);
+        }
 
         List<Pixel> existingPixels;
         if (!wrappedHorizontally) {
@@ -163,6 +193,9 @@ public class PixelService {
                 existingPixels.addAll(pixelRepository.findAllInAreaWithLock(rightMin, gridSize - 1, minY, maxY));
             }
         }
+
+        activeStructures = structureRepository.findAll();
+        validateNoStructureOverlap(requests, activeStructures);
 
         Map<String, Pixel> pixelMap = new HashMap<>();
         for (Pixel p : existingPixels) {
@@ -183,12 +216,22 @@ public class PixelService {
             User previousUser = pixel.getLastModifiedBy();
             LocalDateTime lastModified = pixel.getLastModifiedAt();
 
-            long currentPrice = (pixel.getPrice() > 0) ? pixel.getPrice() : initialPrice;
+            if (!hasCapital && pixel.isCapital()) {
+                throw new IllegalArgumentException("Impossible d'écraser une Capitale existante");
+            }
+            if (hasCapital && pixel.isCapital() && previousUser != null && !previousUser.getId().equals(user.getId())) {
+                throw new IllegalArgumentException("Impossible d'écraser une Capitale ennemie");
+            }
 
-            if (estimatedBalance < currentPrice) {
+            long basePrice = (pixel.getPrice() > 0) ? pixel.getPrice() : initialPrice;
+            Biome biome = pixel.getBiome() != null ? pixel.getBiome() : Biome.PLAINE;
+            long effectiveCost = computeEffectivePixelCost(
+                    pixel.getX(), pixel.getY(), basePrice, biome, user, previousUser, activeStructures);
+
+            if (estimatedBalance < effectiveCost) {
                 log.warn("Solde insuffisant pour {} au pixel ({}, {}): {} < {}", username, request.x(), request.y(),
-                        estimatedBalance, currentPrice);
-                break;
+                        estimatedBalance, effectiveCost);
+                throw new IllegalArgumentException("Solde insuffisant (coût : " + effectiveCost + ")");
             }
             if (previousUser != null && lastModified != null && !previousUser.getId().equals(user.getId())) {
                 long heldSeconds = Duration.between(lastModified, LocalDateTime.now()).getSeconds();
@@ -199,14 +242,17 @@ public class PixelService {
                 userStatsService.addTimesOverwritten(previousUser, 1);
             }
 
-            estimatedBalance -= currentPrice;
-            totalCost += currentPrice;
-            if (currentPrice > maxPricePlaced) maxPricePlaced = currentPrice;
+            estimatedBalance -= effectiveCost;
+            totalCost += effectiveCost;
+            if (effectiveCost > maxPricePlaced) maxPricePlaced = effectiveCost;
 
             pixel.setColor(hexColor);
             pixel.setLastModifiedBy(user);
             pixel.setLastModifiedAt(now);
-            pixel.setPrice(currentPrice + priceIncrement);
+            pixel.setPrice(basePrice + priceIncrement);
+            if (!hasCapital) {
+                pixel.setCapital(true);
+            }
 
             pixelsToSave.add(pixel);
 
@@ -216,26 +262,92 @@ public class PixelService {
                     pixel.getColor(),
                     pixel.getPrice(),
                     user.getUsername(),
-                    pixel.getLastModifiedAt()));
+                    pixel.getLastModifiedAt(),
+                    pixel.getBiome(),
+                    pixel.isCapital()));
         }
 
-        if (!placedPixels.isEmpty()) {
-            pixelRepository.saveAllAndFlush(pixelsToSave);
-
-            int updated = walletRepository.decrementMoneys(user.getId(), totalCost);
-            if (updated == 0) {
-                log.error("Échec de la déduction atomique pour {}: solde insuffisant ou conflit", username);
-                throw new RuntimeException("Solde insuffisant ou erreur de transaction");
-            }
-
-            userStatsService.addPixelsPlaced(user, placedPixels.size(), totalCost, maxPricePlaced);
-            userRepository.updateLastPixelPlacedAt(username, now);
-            log.info("{} pixels placés par {} (total déduit: {})", placedPixels.size(), username, totalCost);
+        if (placedPixels.isEmpty()) {
+            throw new IllegalArgumentException("Solde insuffisant !");
         }
+
+        pixelRepository.saveAllAndFlush(pixelsToSave);
+
+        int updated = walletRepository.decrementMoneys(user.getId(), totalCost);
+        if (updated == 0) {
+            log.error("Échec de la déduction atomique pour {}: solde insuffisant ou conflit", username);
+            throw new RuntimeException("Solde insuffisant ou erreur de transaction");
+        }
+
+        userStatsService.addPixelsPlaced(user, placedPixels.size(), totalCost, maxPricePlaced);
+        userRepository.updateLastPixelPlacedAt(username, now);
+        log.info("{} pixels placés par {} (total déduit: {})", placedPixels.size(), username, totalCost);
 
         scoreboardService.pushScoreboard();
 
         return placedPixels;
+    }
+
+    private void validateNoStructureOverlap(List<PlacePixelRequest> requests, List<Structure> activeStructures) {
+        for (PlacePixelRequest r : requests) {
+            for (Structure s : activeStructures) {
+                if (r.x() >= s.getX() && r.x() < s.getX() + s.getSize()
+                        && r.y() >= s.getY() && r.y() < s.getY() + s.getSize()) {
+                    throw new IllegalArgumentException("Impossible d'écraser une case occupée par un bâtiment actif");
+                }
+            }
+        }
+    }
+
+    private void verifyFourNeighborContiguity(
+            User user,
+            List<PlacePixelRequest> requests,
+            int gridSize,
+            int minX,
+            int maxX,
+            int minY,
+            int maxY,
+            boolean wrappedHorizontally,
+            int leftMax,
+            int rightMin) {
+        int qMinY = Math.max(0, minY - 1);
+        int qMaxY = Math.min(gridSize - 1, maxY + 1);
+
+        List<Pixel> ownedNeighbors;
+        if (!wrappedHorizontally) {
+            int qMinX = Math.max(0, minX - 1);
+            int qMaxX = Math.min(gridSize - 1, maxX + 1);
+            ownedNeighbors = pixelRepository.findOwnedInArea(user, qMinX, qMaxX, qMinY, qMaxY);
+        } else {
+            ownedNeighbors = new ArrayList<>();
+            if (leftMax >= 0) {
+                ownedNeighbors.addAll(pixelRepository.findOwnedInArea(
+                        user, 0, Math.min(gridSize - 1, leftMax + 1), qMinY, qMaxY));
+            }
+            if (rightMin < gridSize) {
+                ownedNeighbors.addAll(pixelRepository.findOwnedInArea(
+                        user, Math.max(0, rightMin - 1), gridSize - 1, qMinY, qMaxY));
+            }
+        }
+
+        Set<String> ownedCoords = new HashSet<>();
+        for (Pixel p : ownedNeighbors) {
+            ownedCoords.add(p.getX() + "," + p.getY());
+        }
+
+        for (PlacePixelRequest r : requests) {
+            int x = r.x();
+            int y = r.y();
+            if (ownedCoords.contains(x + "," + y)
+                    || (x > 0 && ownedCoords.contains((x - 1) + "," + y))
+                    || (x + 1 < gridSize && ownedCoords.contains((x + 1) + "," + y))
+                    || (y > 0 && ownedCoords.contains(x + "," + (y - 1)))
+                    || (y + 1 < gridSize && ownedCoords.contains(x + "," + (y + 1)))) {
+                return;
+            }
+        }
+
+        throw new IllegalArgumentException("Vous ne pouvez poser que sur ou à côté de votre territoire");
     }
 
     private boolean canFitOwnedBrush(List<Brush> ownedBrushes, int pixelCount, int xSpan, int ySpan) {
@@ -296,5 +408,79 @@ public class PixelService {
             return;
         }
         throw new IllegalArgumentException("Couleur non autorisée: " + hex);
+    }
+
+    private long computeEffectivePixelCost(
+            int px,
+            int py,
+            long basePrice,
+            Biome biome,
+            User actor,
+            User previousOwner,
+            List<Structure> activeStructures) {
+        boolean cancelBiomePenalty = false;
+        double ownerMultiplier = 1.0;
+        double enemyMultiplier = 1.0;
+
+        boolean hasGarageDiscount = false;
+        boolean hasAffairesDiscount = false;
+        boolean hasConcessionPenalty = false;
+        boolean hasExpeditionPenalty = false;
+
+        for (Structure s : activeStructures) {
+            if (s.getOwner() == null || s.getOwner().getId() == null || s.getBuildingType() == null) continue;
+            int radius = resolveEffectRadius(s.getBuildingType());
+            if (radius <= 0) continue;
+
+            int dx = Math.max(0, Math.max(s.getX() - px, px - (s.getX() + s.getSize() - 1)));
+            int dy = Math.max(0, Math.max(s.getY() - py, py - (s.getY() + s.getSize() - 1)));
+            if (Math.max(dx, dy) > radius) continue;
+
+            String type = s.getBuildingType().toUpperCase();
+            boolean isActorOwner = s.getOwner().getId().equals(actor.getId());
+            boolean isPreviousOwnerEnemy = previousOwner != null
+                    && previousOwner.getId() != null
+                    && !previousOwner.getId().equals(actor.getId())
+                    && s.getOwner().getId().equals(previousOwner.getId());
+
+            if (isActorOwner) {
+                if ("GARAGE".equals(type) && !hasGarageDiscount) {
+                    ownerMultiplier *= 0.85;
+                    hasGarageDiscount = true;
+                } else if ("AFFAIRES".equals(type)) {
+                    cancelBiomePenalty = true;
+                    if (!hasAffairesDiscount) {
+                        ownerMultiplier *= 0.70;
+                        hasAffairesDiscount = true;
+                    }
+                }
+            } else if (isPreviousOwnerEnemy) {
+                if ("CONCESSION".equals(type) && !hasConcessionPenalty) {
+                    enemyMultiplier *= 1.50;
+                    hasConcessionPenalty = true;
+                } else if ("EXPEDITION".equals(type) && !hasExpeditionPenalty) {
+                    enemyMultiplier *= 2.00;
+                    hasExpeditionPenalty = true;
+                }
+            }
+        }
+
+        long biomeMultiplier = cancelBiomePenalty ? 1L : biome.getCostMultiplier();
+        return Math.max(1L, Math.round(basePrice * biomeMultiplier * ownerMultiplier * enemyMultiplier));
+    }
+
+    private int resolveEffectRadius(String buildingType) {
+        String key = buildingType.toUpperCase();
+        var upgrades = gameConfigService.getUpgrades();
+        if (upgrades != null && upgrades.containsKey(key) && upgrades.get(key).getEffectRadius() > 0) {
+            return upgrades.get(key).getEffectRadius();
+        }
+        return switch (key) {
+            case "GARAGE" -> 5;
+            case "CONCESSION" -> 7;
+            case "AFFAIRES" -> 9;
+            case "EXPEDITION" -> 10;
+            default -> 0;
+        };
     }
 }

@@ -8,10 +8,13 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class SlotDTO {
+    private Long id;
     private int slotIndex;
     private boolean unlocked;
     private String buildingType;
     private Long lastBoostAt;
     private Long lastAutoBonusAt;
     private boolean parcelPresent;
+    private boolean broken;
+    private boolean deployedOnRplace;
 }
