@@ -52,10 +52,10 @@ Tout contenu ajouté ou modifié dans `.agents/` doit respecter les exigences su
 
 | Fichier | Rôle |
 |---|---|
-| [README.md](file:///home/damien/Documents/BaByDev/m1_dwa/.agents/README.md) | Charte et protocole obligatoire de consultation, mise à jour et journalisation pour tout agent. |
-| [project_context.md](file:///home/damien/Documents/BaByDev/m1_dwa/.agents/project_context.md) | Fiche technique de référence : provenance Git, stack réelle vérifiée, architecture, modèle de données, API REST/WS, arborescence, ports, variables d'environnement et commandes exactes. |
-| [audit_etat_actuel.md](file:///home/damien/Documents/BaByDev/m1_dwa/.agents/audit_etat_actuel.md) | État des lieux complet : résultats des vérifications exécutées, synthèse par périmètre, écarts doc/code, vulnérabilités de sécurité, bugs, dette technique, couverture de tests et matrice priorisée `P0 / P1 / P2`. |
-| [agent_notes.md](file:///home/damien/Documents/BaByDev/m1_dwa/.agents/agent_notes.md) | Journal partagé des notes transverses, pièges techniques et décisions d'équipe (initialisé avec les 7 constats clés de l'audit baseline). |
+| [README.md](https://github.com/babycrashdev/m1_dwa/blob/main/.agents/README.md) | Charte et protocole obligatoire de consultation, mise à jour et journalisation pour tout agent. |
+| [project_context.md](https://github.com/babycrashdev/m1_dwa/blob/main/.agents/project_context.md) | Fiche technique de référence : provenance Git, stack réelle vérifiée, architecture, modèle de données, API REST/WS, arborescence, ports, variables d'environnement et commandes exactes. |
+| [audit_etat_actuel.md](https://github.com/babycrashdev/m1_dwa/blob/main/.agents/audit_etat_actuel.md) | État des lieux complet : résultats des vérifications exécutées, synthèse par périmètre, écarts doc/code, vulnérabilités de sécurité, bugs, dette technique, couverture de tests et matrice priorisée `P0 / P1 / P2`. |
+| [agent_notes.md](https://github.com/babycrashdev/m1_dwa/blob/main/.agents/agent_notes.md) | Journal partagé des notes transverses, pièges techniques et décisions d'équipe (initialisé avec les 7 constats clés de l'audit baseline). |
 
 ---
 

@@ -12,7 +12,7 @@
 | **Frontend** (Vue 3 + Vite) | Cloudflare Workers (**Static Assets**, mode SPA) | `https://rplace.babycrash.fr` | [`frontend/rplace-client/wrangler.jsonc`](../frontend/rplace-client/wrangler.jsonc) |
 | **CI/CD Frontend** | GitHub Actions (`deploy-frontend` sur `push` vers `main`) | Build avec `VITE_API_URL=https://api-rplace.babycrash.fr/` et `VITE_WS_URL=wss://api-rplace.babycrash.fr/ws` | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) |
 | **Backend** (Spring Boot 3 / Java 17) | Local (`http://localhost:8080/`) exposé via **Cloudflare Tunnel** (`cloudflared`) | `https://api-rplace.babycrash.fr` (REST + WS natif `wss://api-rplace.babycrash.fr/ws`) | `backend/.env` *(local, non commité)* |
-| **Base de données** (MariaDB) | Serveur distant | `185.207.226.14:3306/qliptx_babycras_db` | `backend/.env` *(local, non commité)* |
+| **Base de données** (MariaDB) | Serveur distant | `<IP_HOTE>:3306/<BDD_WEBSTRATOR>` | `backend/.env` *(local, non commité)* |
 
 > **Note sur les URLs frontend** : [`frontend/rplace-client/src/config/env.ts`](../frontend/rplace-client/src/config/env.ts) supprime automatiquement le `/` final de `VITE_API_URL` (`.replace(/\/+$/, '')`), donc `VITE_API_URL=https://api-rplace.babycrash.fr/` fonctionne sans double slash sur les appels `/api/...`.
 
@@ -35,7 +35,7 @@ Dans **GitHub → Settings → Secrets and variables → Actions**, créer les d
 Vérifier que `backend/.env` (ignoré par `.gitignore`) contient les paramètres suivants (en conservant vos identifiants et `JWT_SECRET` existants sans jamais les commiter) :
 
 ```env
-DB_URL=jdbc:mariadb://185.207.226.14:3306/qliptx_babycras_db
+DB_URL=jdbc:mariadb://<IP_HOTE>:3306/<BDD_WEBSTRATOR>
 APP_CORS_ALLOWED_ORIGINS=https://rplace.babycrash.fr,http://localhost:5173
 ```
 
