@@ -7,6 +7,9 @@ import java.util.Map;
 public class UpgradeDefinition {
     private String category;
     private String sprite;
+    private int size;
+    private int maxHp;
+    private int effectRadius;
     private long basePrice;
     private double priceMultiplier;
     private long baseIntervalMs;

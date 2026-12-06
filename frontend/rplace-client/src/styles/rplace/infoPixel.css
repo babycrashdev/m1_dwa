@@ -66,6 +66,42 @@
   font-weight: 700;
 }
 
+.capital-badge {
+  margin-left: auto;
+  background: rgba(255, 215, 0, 0.2);
+  color: #ffd700;
+  border: 1px solid rgba(255, 215, 0, 0.5);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.biome-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.biome-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  display: inline-block;
+}
+
+.multiplier-badge {
+  background: rgba(248, 113, 113, 0.25);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
 /* Animation latérale GAUCHE */
 .fade-enter-active {
   transition:

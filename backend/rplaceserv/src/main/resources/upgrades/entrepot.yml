@@ -1,6 +1,9 @@
 entrepot:
   category: BUILDING
   sprite: "entrepot.png"
+  size: 3
+  maxHp: 12
+  effectRadius: 0
   basePrice: 12000
   priceMultiplier: 1.32
   bonusValueBonus: 35

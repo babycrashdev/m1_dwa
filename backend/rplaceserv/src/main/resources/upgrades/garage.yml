@@ -1,6 +1,9 @@
 garage:
   category: BUILDING
   sprite: "garage.png"
+  size: 3
+  maxHp: 10
+  effectRadius: 5
   basePrice: 1000
   priceMultiplier: 1.3
   bonusValueBonus: 5

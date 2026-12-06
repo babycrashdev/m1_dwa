@@ -1,6 +1,9 @@
 expedition:
   category: BUILDING
   sprite: "expedition.png"
+  size: 7
+  maxHp: 50
+  effectRadius: 10
   basePrice: 500000000
   priceMultiplier: 1.42
   bonusValueBonus: 400000

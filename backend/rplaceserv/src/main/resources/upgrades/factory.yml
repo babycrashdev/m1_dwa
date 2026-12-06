@@ -1,6 +1,9 @@
 factory:
   category: BUILDING
   sprite: "factory.png"
+  size: 5
+  maxHp: 20
+  effectRadius: 0
   basePrice: 1000000
   priceMultiplier: 1.36
   bonusValueBonus: 800

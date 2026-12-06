@@ -1,6 +1,9 @@
 affaires:
   category: BUILDING
   sprite: "centre-daffaires.png"
+  size: 7
+  maxHp: 35
+  effectRadius: 9
   basePrice: 50000000
   priceMultiplier: 1.38
   bonusValueBonus: 45000

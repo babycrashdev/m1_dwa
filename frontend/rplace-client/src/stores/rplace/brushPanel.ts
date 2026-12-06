@@ -4,14 +4,17 @@ import axios from 'axios';
 import { useRPlaceStore } from '../rplace';
 import { useAuthStore } from '../auth';
 import { useGameStore } from '../clicker/game';
+import { useStructuresStore } from './structures';
 import { API_URL } from '../../config/env';
+import { getEffectivePixelPrice } from '../../scripts/rplace/biomes';
 
 export const useBrushPanelStore = defineStore('brushPanel', () => {
   const rplaceStore = useRPlaceStore();
   const authStore = useAuthStore();
   const gameStore = useGameStore();
+  const structuresStore = useStructuresStore();
 
-  const { pixels, gridSize, initialPrice, stompClient, cooldownSeconds } = storeToRefs(rplaceStore);
+  const { pixels, gridSize, initialPrice, stompClient, cooldownSeconds, cooldownMs } = storeToRefs(rplaceStore);
 
   const isBrushActive = ref(false);
   const brushSize = ref(0);
@@ -56,7 +59,12 @@ export const useBrushPanelStore = defineStore('brushPanel', () => {
 
         if (ny >= 0 && ny < gridSize.value) {
           const index = ny * gridSize.value + nx;
-          total += pixels.value[index]?.price || initialPrice.value;
+          total += getEffectivePixelPrice(
+            pixels.value[index],
+            initialPrice.value,
+            structuresStore.structures,
+            authStore.user?.username
+          );
         }
       }
     }
@@ -115,12 +123,10 @@ export const useBrushPanelStore = defineStore('brushPanel', () => {
 
   async function buyBrush(upgrade: string) {
     try {
-      console.log(`[Brush] Tentative d'achat de ${upgrade}...`);
-      const response = await axios.post(`${API_URL}/api/user/rplace/brushes/buy`,
+      await axios.post(`${API_URL}/api/user/rplace/brushes/buy`,
         { upgrade },
         { headers: { Authorization: `Bearer ${authStore.token}` } }
       );
-      console.log(`[Brush] Achat réussi pour ${upgrade}`, response.data);
       ownedBrushes.value.push(upgrade);
       gameStore.money -= prices[upgrade] || 0;
       return true;
@@ -131,7 +137,11 @@ export const useBrushPanelStore = defineStore('brushPanel', () => {
   }
 
   function placeBrushPixels(cx: number, cy: number) {
-    if (cooldownSeconds.value > 0) {
+    if (!rplaceStore.hasCapital) {
+      rplaceStore.triggerSoldePannel("Posez d'abord votre Capitale (1 pixel) !");
+      throw new Error("Capitale requise avant d'utiliser un pinceau");
+    }
+    if (cooldownMs.value > 0) {
       throw new Error(`Cooldown actif: encore ${cooldownSeconds.value}s`);
     }
 
@@ -171,7 +181,7 @@ export const useBrushPanelStore = defineStore('brushPanel', () => {
       body: JSON.stringify(pixelsToPlace)
     });
 
-    rplaceStore.startCooldown(1);
+    rplaceStore.startCooldown();
   }
 
   return {

@@ -64,12 +64,13 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
                 log.warn("Souscription WebSocket refusée vers {} : utilisateur non authentifié", destination);
                 throw new AccessDeniedException("Authentification requise pour s'abonner");
             }
-            if (destination != null && destination.startsWith("/topic/stats/")) {
-                String targetUsername = destination.substring("/topic/stats/".length());
+            if (destination != null && (destination.startsWith("/topic/stats/") || destination.startsWith("/topic/errors/"))) {
+                String prefix = destination.startsWith("/topic/stats/") ? "/topic/stats/" : "/topic/errors/";
+                String targetUsername = destination.substring(prefix.length());
                 if (!targetUsername.equals(user.getName())) {
                     log.warn("Souscription WebSocket refusée vers {} pour l'utilisateur {}",
                             destination, user.getName());
-                    throw new AccessDeniedException("Accès refusé aux statistiques privées d'un autre utilisateur");
+                    throw new AccessDeniedException("Accès refusé au canal privé d'un autre utilisateur");
                 }
             } else if (destination != null && destination.startsWith("/queue/")) {
                 log.warn("Souscription directe à une file privée refusée vers {} pour l'utilisateur {}",

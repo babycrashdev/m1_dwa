@@ -2,6 +2,8 @@ package com.example.m1dwa;
 
 import com.example.m1dwa.config.AuthChannelInterceptor;
 import com.example.m1dwa.config.JwtUtils;
+import com.example.m1dwa.controller.PixelWSController;
+import com.example.m1dwa.service.PixelService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -10,6 +12,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageDeliveryException;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
@@ -22,9 +25,12 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -99,6 +105,28 @@ class WebSocketSecurityTest {
 
         StompHeaderAccessor allowedAccessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         allowedAccessor.setDestination("/topic/stats/alice");
+        allowedAccessor.setUser(aliceAuth);
+        Message<byte[]> allowedMsg = MessageBuilder.createMessage(new byte[0], allowedAccessor.getMessageHeaders());
+
+        assertThat(interceptor.preSend(allowedMsg, messageChannel)).isNotNull();
+    }
+
+    @Test
+    void subscribeShouldRestrictPrivateErrorsTopicToMatchingUser() {
+        UsernamePasswordAuthenticationToken aliceAuth = new UsernamePasswordAuthenticationToken(
+                "alice", null, List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+
+        StompHeaderAccessor forbiddenAccessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        forbiddenAccessor.setDestination("/topic/errors/bob");
+        forbiddenAccessor.setUser(aliceAuth);
+        Message<byte[]> forbiddenMsg = MessageBuilder.createMessage(new byte[0], forbiddenAccessor.getMessageHeaders());
+
+        assertThatThrownBy(() -> interceptor.preSend(forbiddenMsg, messageChannel))
+                .isInstanceOf(AccessDeniedException.class);
+
+        StompHeaderAccessor allowedAccessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        allowedAccessor.setDestination("/topic/errors/alice");
         allowedAccessor.setUser(aliceAuth);
         Message<byte[]> allowedMsg = MessageBuilder.createMessage(new byte[0], allowedAccessor.getMessageHeaders());
 
@@ -198,5 +226,47 @@ class WebSocketSecurityTest {
             assertThatThrownBy(() -> interceptor.preSend(forbiddenMsg, messageChannel))
                     .isInstanceOf(AccessDeniedException.class);
         }
+    }
+
+    @Test
+    void wsControllerShouldSendErrorToUserErrorTopicOnIllegalArgumentException() {
+        PixelService pixelService = mock(PixelService.class);
+        SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
+        PixelWSController controller = new PixelWSController(pixelService, messagingTemplate);
+
+        UsernamePasswordAuthenticationToken aliceAuth = new UsernamePasswordAuthenticationToken(
+                "alice", null, List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+
+        controller.handlePlacementException(
+                new IllegalArgumentException("Trop proche d'une Capitale existante (rayon min. 10 blocs)"),
+                aliceAuth
+        );
+
+        verify(messagingTemplate).convertAndSend(
+                "/topic/errors/alice",
+                Map.of("message", "Trop proche d'une Capitale existante (rayon min. 10 blocs)")
+        );
+    }
+
+    @Test
+    void wsControllerShouldMaskTechnicalRuntimeExceptionMessage() {
+        PixelService pixelService = mock(PixelService.class);
+        SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
+        PixelWSController controller = new PixelWSController(pixelService, messagingTemplate);
+
+        UsernamePasswordAuthenticationToken aliceAuth = new UsernamePasswordAuthenticationToken(
+                "alice", null, List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+
+        controller.handleTechnicalPlacementException(
+                new RuntimeException("SQLConstraintViolation: sensitive internal table detail"),
+                aliceAuth
+        );
+
+        verify(messagingTemplate).convertAndSend(
+                "/topic/errors/alice",
+                Map.of("message", "Erreur interne lors du placement")
+        );
     }
 }

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { useGameStore } from './game';
 import { useUpgradeStore } from './upgradeStore';
+import { useStructuresStore } from '../rplace/structures';
 
 export interface Delivery {
     id: number;
@@ -23,7 +24,8 @@ export const useDeliveryStore = defineStore('delivery', () => {
 
         const baseValue = upgradeStore.config?.global.baseCarValue || 10;
         const dynamicBonus = upgradeStore.consumeAndGetTotalBonus();
-        const totalValue = weight * (baseValue + dynamicBonus);
+        const entrepotBonus = 1 + 0.1 * useStructuresStore().ownedEntrepotCount;
+        const totalValue = Math.round(weight * (baseValue + dynamicBonus) * entrepotBonus);
         const id = Date.now() + Math.random();
 
         const newDelivery: Delivery = {
