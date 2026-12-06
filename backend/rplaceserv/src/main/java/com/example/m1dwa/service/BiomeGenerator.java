@@ -13,7 +13,6 @@ public final class BiomeGenerator {
 
     public static Biome generateBiome(int x, int y, int gridSize, long seed) {
         double safeSize = Math.max(1, gridSize);
-        double nx = x / safeSize;
         double ny = y / safeSize;
 
         // Deux champs de bruit indépendants (altitude & humidité/température)

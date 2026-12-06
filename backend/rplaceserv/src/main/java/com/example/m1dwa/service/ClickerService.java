@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.time.Duration;
 
 @Service
@@ -36,6 +37,7 @@ public class ClickerService {
     private final GameConfigService gameConfigService;
     private final ScoreboardService scoreboardService;
     private final UserStatsService userStatsService;
+    private final ConcurrentHashMap<Long, Double> burstCreditByUserId = new ConcurrentHashMap<>();
 
     /* Utilistaion de l'IA pour l'aide à la realisation et surtout le debbugage */
     public ClickerStateDTO getClickerState(String username) {
@@ -148,14 +150,25 @@ public class ClickerService {
         }
         
         double secondsElapsed = Duration.between(user.getLastClickerSyncAt(), now).toMillis() / 1000.0;
-        if (secondsElapsed < 1.0) secondsElapsed = 1.0;
+        if (secondsElapsed < 1.0) {
+            log.warn("Synchronisation trop fréquente pour {} ({} s)", username, secondsElapsed);
+            throw new IllegalArgumentException("Synchronisation trop fréquente (délai minimum 1s)");
+        }
 
-        long maxPossible = calculateMaxPossibleGain(user, secondsElapsed);
+        SyncAllowance allowance = computeSyncAllowance(user);
+        double previousCredit = Math.min(allowance.maxBurstBuffer(),
+                burstCreditByUserId.getOrDefault(user.getId(), allowance.maxBurstBuffer()));
+        double earnedInWindow = allowance.steadyRatePerSec() * secondsElapsed;
+        long maxPossible = (long) Math.ceil(previousCredit + earnedInWindow);
         
         if (amount > maxPossible * 1.2) {
             log.warn("Tentative de triche détectée pour {} : {} moneys demandés, max possible {}", username, amount, maxPossible);
             throw new IllegalArgumentException("Montant de synchronisation invalide (trop élevé)");
         }
+
+        double remainingCredit = Math.min(allowance.maxBurstBuffer(),
+                Math.max(0.0, previousCredit + earnedInWindow - amount));
+        burstCreditByUserId.put(user.getId(), remainingCredit);
         
         walletRepository.incrementMoneys(user.getId(), amount);
         userStatsService.addClickerStats(user, amount, request.clicks(), request.parcels());
@@ -216,14 +229,15 @@ public class ClickerService {
         return maxCarValue;
     }
 
-    /* Utilistaion de l'IA pour l'aide à la realisation et surtout le debbugage (Je me plantais à 
-    chaque fois dans les calculs, je l'ai refait 15 fois au moins cette méthode) */
-    private long calculateMaxPossibleGain(User user, double seconds) {
+    private record SyncAllowance(double steadyRatePerSec, double maxBurstBuffer) {}
+
+    private SyncAllowance computeSyncAllowance(User user) {
         List<Upgrade> upgrades = upgradeRepository.findByUser(user);
         List<Slot> slots = slotRepository.findByUserOrderBySlotIndexAsc(user);
         Map<String, UpgradeDefinition> configMap = gameConfigService.getUpgrades();
 
-        double maxWorkerWeightInWindow = 0;
+        double workerWeightPerSec = 0;
+        double workerBurstWeight = 0;
         for (Upgrade u : upgrades) {
             if (u.getLevel() <= 0) continue;
             UpgradeDefinition def = configMap.get(u.getType());
@@ -233,8 +247,8 @@ public class ClickerService {
             double intervalSec = (def.getBaseIntervalMs() - (u.getEfficiencyLevel() * (def.getUpgrades().containsKey("efficiency") ? def.getUpgrades().get("efficiency").getReductionPerLevelMs() : 0))) / 1000.0;
             if (intervalSec < 0.1) intervalSec = 0.1;
 
-            double maxCycles = Math.ceil(seconds / intervalSec);
-            maxWorkerWeightInWindow += u.getLevel() * prod * maxCycles;
+            workerWeightPerSec += (u.getLevel() * prod) / intervalSec;
+            workerBurstWeight += u.getLevel() * prod;
         }
 
         long baseCarValue = gameConfigService.getClickerConfig().getBaseCarValue();
@@ -245,9 +259,10 @@ public class ClickerService {
         double entrepotMultiplier = 1.0 + (0.10 * deployedEntrepots);
 
         double maxValuePerWeight = (maxCarValue * entrepotMultiplier) + buildingBonusSum;
-        double totalMaxWeight = maxWorkerWeightInWindow + (15.0 * seconds);
+        double steadyRatePerSec = (workerWeightPerSec + 15.0) * maxValuePerWeight;
+        double maxBurstBuffer = workerBurstWeight * maxValuePerWeight;
 
-        return (long) Math.ceil(totalMaxWeight * maxValuePerWeight);
+        return new SyncAllowance(steadyRatePerSec, maxBurstBuffer);
     }
 
     private Upgrade getOrCreateUpgrade(User user, String type) {

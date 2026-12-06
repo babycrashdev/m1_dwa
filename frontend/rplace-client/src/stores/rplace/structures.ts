@@ -50,6 +50,10 @@ export const useStructuresStore = defineStore('structures', () => {
 
   function handleStructureEvent(event: StructureWsEvent) {
     if (!event) return;
+    const existing = event.structureId !== undefined
+      ? structures.value.find((s) => s.id === event.structureId)
+      : undefined;
+
     if ((event.action === 'CREATED' || event.action === 'UPDATED') && event.structure) {
       const incoming = event.structure;
       const idx = structures.value.findIndex((s) => s.id === incoming.id);
@@ -64,7 +68,9 @@ export const useStructuresStore = defineStore('structures', () => {
 
     if (event.action === 'CREATED' || event.action === 'DESTROYED') {
       const authStore = useAuthStore();
-      if (authStore.isAuthenticated) {
+      const currentUsername = authStore.user?.username;
+      const eventOwner = event.action === 'CREATED' ? event.structure?.ownerName : existing?.ownerName;
+      if (authStore.isAuthenticated && currentUsername && eventOwner === currentUsername) {
         useMapStore().fetchMapState();
       }
     }
@@ -170,6 +176,18 @@ export const useStructuresStore = defineStore('structures', () => {
     ).length;
   });
 
+  const ownedCarrossierCount = computed(() => {
+    const username = useAuthStore().user?.username;
+    if (!username) return 0;
+    return structures.value.filter(
+      (s) => s.ownerName === username && s.buildingType === 'CARROSSIER'
+    ).length;
+  });
+
+  const effectiveCooldownMs = computed(() =>
+    Math.max(400, 1000 - ownedCarrossierCount.value * 200)
+  );
+
   function reset() {
     structures.value = [];
     deployMode.value = null;
@@ -181,6 +199,8 @@ export const useStructuresStore = defineStore('structures', () => {
     deployMode,
     isDeploying,
     ownedEntrepotCount,
+    ownedCarrossierCount,
+    effectiveCooldownMs,
     fetchStructures,
     handleStructureEvent,
     startDeployMode,

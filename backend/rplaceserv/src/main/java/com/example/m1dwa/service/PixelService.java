@@ -146,16 +146,11 @@ public class PixelService {
             throw new IllegalArgumentException("Pinceau requis non possédé pour cette forme ou taille");
         }
 
-        List<Structure> activeStructures = structureRepository.findAll();
+        Wallet wallet = walletRepository.findByUserUsernameWithLock(username)
+                .orElseThrow(() -> new RuntimeException("Wallet non trouvé"));
 
-        for (PlacePixelRequest r : requests) {
-            for (Structure s : activeStructures) {
-                if (r.x() >= s.getX() && r.x() < s.getX() + s.getSize()
-                        && r.y() >= s.getY() && r.y() < s.getY() + s.getSize()) {
-                    throw new IllegalArgumentException("Impossible d'écraser une case occupée par un bâtiment actif");
-                }
-            }
-        }
+        List<Structure> activeStructures = structureRepository.findAll();
+        validateNoStructureOverlap(requests, activeStructures);
 
         LocalDateTime now = LocalDateTime.now();
         long carrossierCount = activeStructures.stream()
@@ -186,9 +181,6 @@ public class PixelService {
             verifyFourNeighborContiguity(user, requests, gridSize, minX, maxX, minY, maxY, wrappedHorizontally, leftMax, rightMin);
         }
 
-        Wallet wallet = walletRepository.findByUserUsernameWithLock(username)
-                .orElseThrow(() -> new RuntimeException("Wallet non trouvé"));
-
         List<Pixel> existingPixels;
         if (!wrappedHorizontally) {
             existingPixels = pixelRepository.findAllInAreaWithLock(minX, maxX, minY, maxY);
@@ -201,6 +193,9 @@ public class PixelService {
                 existingPixels.addAll(pixelRepository.findAllInAreaWithLock(rightMin, gridSize - 1, minY, maxY));
             }
         }
+
+        activeStructures = structureRepository.findAll();
+        validateNoStructureOverlap(requests, activeStructures);
 
         Map<String, Pixel> pixelMap = new HashMap<>();
         for (Pixel p : existingPixels) {
@@ -236,10 +231,7 @@ public class PixelService {
             if (estimatedBalance < effectiveCost) {
                 log.warn("Solde insuffisant pour {} au pixel ({}, {}): {} < {}", username, request.x(), request.y(),
                         estimatedBalance, effectiveCost);
-                if (requests.size() == 1) {
-                    throw new IllegalArgumentException("Solde insuffisant (coût : " + effectiveCost + ")");
-                }
-                break;
+                throw new IllegalArgumentException("Solde insuffisant (coût : " + effectiveCost + ")");
             }
             if (previousUser != null && lastModified != null && !previousUser.getId().equals(user.getId())) {
                 long heldSeconds = Duration.between(lastModified, LocalDateTime.now()).getSeconds();
@@ -294,6 +286,17 @@ public class PixelService {
         scoreboardService.pushScoreboard();
 
         return placedPixels;
+    }
+
+    private void validateNoStructureOverlap(List<PlacePixelRequest> requests, List<Structure> activeStructures) {
+        for (PlacePixelRequest r : requests) {
+            for (Structure s : activeStructures) {
+                if (r.x() >= s.getX() && r.x() < s.getX() + s.getSize()
+                        && r.y() >= s.getY() && r.y() < s.getY() + s.getSize()) {
+                    throw new IllegalArgumentException("Impossible d'écraser une case occupée par un bâtiment actif");
+                }
+            }
+        }
     }
 
     private void verifyFourNeighborContiguity(

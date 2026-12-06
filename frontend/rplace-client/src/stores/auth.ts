@@ -43,6 +43,7 @@ export const useAuthStore = defineStore('auth', () => {
         useGameStore().reset();
         useUpgradeStore().reset();
         useStructuresStore().reset();
+        useRPlaceStore().reset();
         useRPlaceStore().disconnectWebSocket();
     }
 

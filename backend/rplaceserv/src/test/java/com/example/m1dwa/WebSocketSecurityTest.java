@@ -153,4 +153,25 @@ class WebSocketSecurityTest {
                 Map.of("message", "Trop proche d'une Capitale existante (rayon min. 10 blocs)")
         );
     }
+
+    @Test
+    void wsControllerShouldMaskTechnicalRuntimeExceptionMessage() {
+        PixelService pixelService = mock(PixelService.class);
+        SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
+        PixelWSController controller = new PixelWSController(pixelService, messagingTemplate);
+
+        UsernamePasswordAuthenticationToken aliceAuth = new UsernamePasswordAuthenticationToken(
+                "alice", null, List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+
+        controller.handleTechnicalPlacementException(
+                new RuntimeException("SQLConstraintViolation: sensitive internal table detail"),
+                aliceAuth
+        );
+
+        verify(messagingTemplate).convertAndSend(
+                "/topic/errors/alice",
+                Map.of("message", "Erreur interne lors du placement")
+        );
+    }
 }

@@ -210,4 +210,57 @@ class StructureServiceTest {
         verify(userStatsService).addMoneySpent(alice, 500L);
         verify(scoreboardService).pushScoreboard();
     }
+
+    @Test
+    void placeBuildingShouldFailWhenBrokenOrDeployedOrNonBuildingCategory() {
+        UpgradeDefinition workerDef = new UpgradeDefinition();
+        workerDef.setCategory("WORKER");
+        when(gameConfigService.getUpgrades()).thenReturn(Map.of(
+                "GARAGE", garageDef,
+                "WORKER", workerDef
+        ));
+
+        // 1) Non-BUILDING category
+        assertThatThrownBy(() -> slotService.placeBuilding("alice", 0, "WORKER"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("invalide");
+
+        // 2) Broken slot
+        slot.setBroken(true);
+        assertThatThrownBy(() -> slotService.placeBuilding("alice", 0, "GARAGE"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("cassé");
+
+        // 3) Deployed slot on r/place
+        slot.setBroken(false);
+        when(structureRepository.existsBySlot(slot)).thenReturn(true);
+        assertThatThrownBy(() -> slotService.placeBuilding("alice", 0, "GARAGE"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("déployé");
+    }
+
+    @Test
+    void destroyBuildingShouldRejectBrokenSlotAndBroadcastDestroyedWhenHealthyAndDeployed() {
+        slot.setBroken(true);
+        assertThatThrownBy(() -> slotService.destroyBuilding("alice", 0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("cassé");
+
+        slot.setBroken(false);
+        Structure deployed = new Structure();
+        deployed.setId(88L);
+        deployed.setSlot(slot);
+        deployed.setOwner(alice);
+        when(structureRepository.findBySlot(slot)).thenReturn(Optional.of(deployed));
+        when(slotRepository.findByUserOrderBySlotIndexAsc(alice)).thenReturn(List.of(slot));
+
+        slotService.destroyBuilding("alice", 0);
+
+        assertThat(slot.getBuildingType()).isNull();
+        verify(structureRepository).delete(deployed);
+        verify(messagingTemplate).convertAndSend(eq("/topic/structures"), argThat((Object payload) ->
+                payload instanceof Map<?, ?> m
+                        && "DESTROYED".equals(m.get("action"))
+                        && Long.valueOf(88L).equals(m.get("structureId"))));
+    }
 }

@@ -14,6 +14,8 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -44,16 +46,24 @@ public class StructureScheduler {
         }
 
         int gridSize = gameConfigService.getRplaceConfig().getGridSize();
-        List<Pixel> allPixels = pixelRepository.findAll();
-        Map<String, Pixel> pixelMap = new HashMap<>(allPixels.size());
-        Map<Long, List<Pixel>> ownedPixelsByUserId = new HashMap<>();
+        List<Object[]> ownershipRows = pixelRepository.findAllGridOwnership();
+        Map<String, Long> ownerByCoord = new HashMap<>(ownershipRows.size());
+        Set<String> capitalCoords = new HashSet<>();
+        Map<Long, List<int[]>> ownedCoordsByUserId = new HashMap<>();
 
-        for (Pixel p : allPixels) {
-            pixelMap.put(p.getX() + "," + p.getY(), p);
-            if (p.getLastModifiedBy() != null && p.getLastModifiedBy().getId() != null) {
-                ownedPixelsByUserId
-                        .computeIfAbsent(p.getLastModifiedBy().getId(), k -> new ArrayList<>())
-                        .add(p);
+        for (Object[] row : ownershipRows) {
+            int px = ((Number) row[0]).intValue();
+            int py = ((Number) row[1]).intValue();
+            Long rowOwnerId = row[2] != null ? ((Number) row[2]).longValue() : null;
+            boolean rowCapital = row.length > 3 && Boolean.TRUE.equals(row[3]);
+
+            String key = px + "," + py;
+            if (rowOwnerId != null) {
+                ownerByCoord.put(key, rowOwnerId);
+                ownedCoordsByUserId.computeIfAbsent(rowOwnerId, k -> new ArrayList<>()).add(new int[]{px, py});
+            }
+            if (rowCapital) {
+                capitalCoords.add(key);
             }
         }
 
@@ -64,12 +74,13 @@ public class StructureScheduler {
                 continue;
             }
             Long ownerId = s.getOwner().getId();
-            int enemyCount = countAdjacentEnemies(s, ownerId, gridSize, pixelMap);
+            int enemyCount = countAdjacentEnemies(s, ownerId, gridSize, ownerByCoord);
             boolean alive = true;
 
             if (enemyCount >= s.getSize()) {
                 int newHp = s.getHp() - 1;
                 s.setHp(newHp);
+                s.setRegenToggle(false);
                 s.setLastTickAt(now);
 
                 if (newHp <= 0) {
@@ -88,11 +99,11 @@ public class StructureScheduler {
                     payload.put("action", "DESTROYED");
                     payload.put("structureId", structureId);
                     payload.put("slotId", slotId);
-                    messagingTemplate.convertAndSend("/topic/structures", payload);
+                    sendAfterCommit("/topic/structures", payload);
                     log.info("Structure {} ({}) détruite par siège !", structureId, s.getBuildingType());
                 } else {
                     structureRepository.save(s);
-                    messagingTemplate.convertAndSend("/topic/structures", Map.of(
+                    sendAfterCommit("/topic/structures", Map.of(
                             "action", "UPDATED",
                             "structure", StructureService.toDTO(s)
                     ));
@@ -106,7 +117,7 @@ public class StructureScheduler {
                 if (!nextToggle) {
                     s.setHp(Math.min(s.getMaxHp(), s.getHp() + 1));
                     structureRepository.save(s);
-                    messagingTemplate.convertAndSend("/topic/structures", Map.of(
+                    sendAfterCommit("/topic/structures", Map.of(
                             "action", "UPDATED",
                             "structure", StructureService.toDTO(s)
                     ));
@@ -123,13 +134,13 @@ public class StructureScheduler {
                 };
 
                 if (expansionChance > 0.0 && nextRandomDouble() < expansionChance) {
-                    expandTerritoryByOnePixel(s.getOwner(), gridSize, pixelMap, ownedPixelsByUserId, now);
+                    expandTerritoryByOnePixel(s.getOwner(), gridSize, ownerByCoord, capitalCoords, ownedCoordsByUserId, now);
                 }
             }
         }
     }
 
-    private int countAdjacentEnemies(Structure s, Long ownerId, int gridSize, Map<String, Pixel> pixelMap) {
+    private int countAdjacentEnemies(Structure s, Long ownerId, int gridSize, Map<String, Long> ownerByCoord) {
         int count = 0;
         int sx = s.getX();
         int sy = s.getY();
@@ -137,20 +148,20 @@ public class StructureScheduler {
 
         // Bord haut et bas (hors coins diagonaux)
         for (int px = sx; px < sx + size; px++) {
-            if (sy - 1 >= 0 && isEnemy(pixelMap.get(px + "," + (sy - 1)), ownerId)) {
+            if (sy - 1 >= 0 && isEnemy(ownerByCoord.get(px + "," + (sy - 1)), ownerId)) {
                 count++;
             }
-            if (sy + size < gridSize && isEnemy(pixelMap.get(px + "," + (sy + size)), ownerId)) {
+            if (sy + size < gridSize && isEnemy(ownerByCoord.get(px + "," + (sy + size)), ownerId)) {
                 count++;
             }
         }
 
         // Bord gauche et droite (hors coins diagonaux)
         for (int py = sy; py < sy + size; py++) {
-            if (sx - 1 >= 0 && isEnemy(pixelMap.get((sx - 1) + "," + py), ownerId)) {
+            if (sx - 1 >= 0 && isEnemy(ownerByCoord.get((sx - 1) + "," + py), ownerId)) {
                 count++;
             }
-            if (sx + size < gridSize && isEnemy(pixelMap.get((sx + size) + "," + py), ownerId)) {
+            if (sx + size < gridSize && isEnemy(ownerByCoord.get((sx + size) + "," + py), ownerId)) {
                 count++;
             }
         }
@@ -158,49 +169,65 @@ public class StructureScheduler {
         return count;
     }
 
-    private boolean isEnemy(Pixel p, Long ownerId) {
-        return p != null && p.getLastModifiedBy() != null && !p.getLastModifiedBy().getId().equals(ownerId);
+    private boolean isEnemy(Long cellOwnerId, Long ownerId) {
+        return cellOwnerId != null && !cellOwnerId.equals(ownerId);
     }
 
     private void expandTerritoryByOnePixel(
             User owner,
             int gridSize,
-            Map<String, Pixel> pixelMap,
-            Map<Long, List<Pixel>> ownedPixelsByUserId,
+            Map<String, Long> ownerByCoord,
+            Set<String> capitalCoords,
+            Map<Long, List<int[]>> ownedCoordsByUserId,
             LocalDateTime now) {
-        List<Pixel> owned = ownedPixelsByUserId.get(owner.getId());
+        List<int[]> owned = ownedCoordsByUserId.get(owner.getId());
         if (owned == null || owned.isEmpty()) {
             return;
         }
 
-        Set<Pixel> candidates = new HashSet<>();
+        Set<String> seenKeys = new HashSet<>();
+        List<int[]> candidateList = new ArrayList<>();
         int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (Pixel p : owned) {
+        for (int[] coord : owned) {
             for (int[] d : dirs) {
-                int nx = p.getX() + d[0];
-                int ny = p.getY() + d[1];
+                int nx = coord[0] + d[0];
+                int ny = coord[1] + d[1];
                 if (nx >= 0 && nx < gridSize && ny >= 0 && ny < gridSize) {
-                    Pixel neighbor = pixelMap.get(nx + "," + ny);
-                    if (neighbor != null && neighbor.getLastModifiedBy() == null && !neighbor.isCapital()) {
-                        candidates.add(neighbor);
+                    String key = nx + "," + ny;
+                    if (!ownerByCoord.containsKey(key) && !capitalCoords.contains(key) && seenKeys.add(key)) {
+                        candidateList.add(new int[]{nx, ny});
                     }
                 }
             }
         }
 
-        if (candidates.isEmpty()) {
+        if (candidateList.isEmpty()) {
             return;
         }
 
-        List<Pixel> candidateList = new ArrayList<>(candidates);
-        Pixel chosen = candidateList.get(nextRandomInt(candidateList.size()));
+        int[] target = candidateList.get(nextRandomInt(candidateList.size()));
+        int tx = target[0];
+        int ty = target[1];
+
+        List<Pixel> locked = pixelRepository.findAllInAreaWithLock(tx, tx, ty, ty);
+        if (locked.isEmpty()) {
+            return;
+        }
+        Pixel chosen = locked.get(0);
+        if (chosen.getLastModifiedBy() != null || chosen.isCapital()) {
+            return;
+        }
+
         chosen.setLastModifiedBy(owner);
         chosen.setLastModifiedAt(now);
         if (chosen.getColor() == null || "#FFFFFF".equalsIgnoreCase(chosen.getColor())) {
             chosen.setColor("#3690EA");
         }
         pixelRepository.save(chosen);
-        owned.add(chosen);
+
+        String chosenKey = tx + "," + ty;
+        ownerByCoord.put(chosenKey, owner.getId());
+        owned.add(new int[]{tx, ty});
 
         PixelDTO dto = new PixelDTO(
                 chosen.getX(),
@@ -210,9 +237,23 @@ public class StructureScheduler {
                 owner.getUsername(),
                 chosen.getLastModifiedAt(),
                 chosen.getBiome(),
-                chosen.isCapital()
+                chosen.isCapital(),
+                true
         );
-        messagingTemplate.convertAndSend("/topic/board", dto);
+        sendAfterCommit("/topic/board", dto);
+    }
+
+    private void sendAfterCommit(String destination, Object payload) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    messagingTemplate.convertAndSend(destination, payload);
+                }
+            });
+        } else {
+            messagingTemplate.convertAndSend(destination, payload);
+        }
     }
 
     protected double nextRandomDouble() {

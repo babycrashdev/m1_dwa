@@ -71,8 +71,6 @@ export const useGameStore = defineStore('game', () => {
             pendingSync.value = Math.max(0, pendingSync.value - amountToSync);
             pendingClicks.value = Math.max(0, pendingClicks.value - clicksToSync);
             pendingParcels.value = Math.max(0, pendingParcels.value - parcelsToSync);
-            
-            console.log(`[Game] Sync réussie: ✨${amountToSync}, 👆${clicksToSync}, 📦${parcelsToSync}`);
         } catch (error: any) {
             console.error("[Game] Échec de la synchronisation:", error);
             if (error?.response?.status === 400) {
@@ -83,6 +81,16 @@ export const useGameStore = defineStore('game', () => {
             }
         } finally {
             isSyncing = false;
+            if (
+                (pendingSync.value > 0 || pendingClicks.value > 0 || pendingParcels.value > 0) &&
+                syncRetryTimer === null
+            ) {
+                const waitMs = Math.max(0, 1500 - (Date.now() - lastSyncAt));
+                syncRetryTimer = window.setTimeout(() => {
+                    syncRetryTimer = null;
+                    syncToBackend();
+                }, waitMs);
+            }
         }
     }
 
@@ -97,8 +105,7 @@ export const useGameStore = defineStore('game', () => {
     let progressInterval: number | null = null;
     function startSpawnerTimer() {
         if (progressInterval) return;
-        
-        console.log("[Game] Démarrage du timer (4s)");
+
         progressInterval = window.setInterval(() => {
             spawnProgress.value += (TICK_INTERVAL_MS / SPAWN_INTERVAL_MS) * 100;
 

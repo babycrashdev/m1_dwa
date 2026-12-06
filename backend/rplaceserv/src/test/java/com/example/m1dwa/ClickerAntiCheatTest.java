@@ -240,4 +240,46 @@ class ClickerAntiCheatTest {
 
         verify(walletRepository, never()).incrementMoneys(anyLong(), anyLong());
     }
+
+    @Test
+    void serviceShouldRejectRapidSyncSpamUnder1Second() {
+        player.setLastClickerSyncAt(LocalDateTime.now().minusNanos(100_000_000L)); // 100ms ago
+
+        when(walletRepository.findByUserUsernameWithLock("bob")).thenReturn(Optional.of(wallet));
+
+        assertThatThrownBy(() -> clickerService.syncMoneys("bob", new ClickerSyncRequest(10L, 1L, 1L)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("fréquente");
+
+        verify(walletRepository, never()).incrementMoneys(anyLong(), anyLong());
+    }
+
+    @Test
+    void serviceShouldRejectRepeatedTeleporterBurstInTokenBucket() {
+        player.setLastClickerSyncAt(LocalDateTime.now().minusSeconds(4));
+
+        Upgrade teleporterUpgrade = new Upgrade();
+        teleporterUpgrade.setUser(player);
+        teleporterUpgrade.setType("TELEPORTER");
+        teleporterUpgrade.setLevel(1);
+
+        when(walletRepository.findByUserUsernameWithLock("bob")).thenReturn(Optional.of(wallet));
+        when(upgradeRepository.findByUser(player)).thenReturn(List.of(teleporterUpgrade));
+        when(slotRepository.findByUserOrderBySlotIndexAsc(player)).thenReturn(Collections.emptyList());
+        when(gameConfigService.getUpgrades()).thenReturn(Map.of(
+                "TELEPORTER", workerDef("WORKER", 500_000, 15_000L)
+        ));
+        when(gameConfigService.getClickerConfig()).thenReturn(clickerConfig);
+
+        // First burst uses initial bucket credit
+        clickerService.syncMoneys("bob", new ClickerSyncRequest(500_000L, 0L, 500_000L));
+
+        // 1.5s later, steady rate = (500_000/15 + 15) * 1 ~= 33_348.33/s -> max ~ 50k (+ 20% = 60k)
+        player.setLastClickerSyncAt(LocalDateTime.now().minusNanos(1_500_000_000L));
+        assertThatThrownBy(() -> clickerService.syncMoneys("bob", new ClickerSyncRequest(500_000L, 0L, 500_000L)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("invalide");
+
+        verify(walletRepository, times(1)).incrementMoneys(1L, 500_000L);
+    }
 }

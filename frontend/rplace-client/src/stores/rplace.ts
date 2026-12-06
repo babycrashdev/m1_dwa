@@ -13,6 +13,7 @@ import { API_URL, WS_URL } from '../config/env';
 import { getEffectivePixelPrice, type BiomeType } from '../scripts/rplace/biomes';
  
 let soldeTimer: any = null;
+let cooldownTimer: ReturnType<typeof setInterval> | null = null;
 let configPromise: Promise<void> | null = null;
 let isIntentionalDisconnect = false;
 
@@ -25,6 +26,7 @@ export interface PixelData {
   lastModifiedAt?: string;
   biome?: BiomeType;
   isCapital?: boolean;
+  free?: boolean;
 }
 
 export const useRPlaceStore = defineStore('rplace', {
@@ -34,6 +36,7 @@ export const useRPlaceStore = defineStore('rplace', {
     gridSize: 0,
     selectedColor: '#FF4500',
     cooldownSeconds: 0,
+    cooldownMs: 0,
     stompClient: null as Client | null,
     isInitialLoaded: false,
     initialPrice: 10,
@@ -145,8 +148,10 @@ export const useRPlaceStore = defineStore('rplace', {
         connectHeaders: connectHeaders,
         onConnect: () => {
           hasConnected = true;
-          console.log(authStore.token ? 'Connecté au WebSocket (Authentifié)' : 'Connecté au WebSocket (Anonyme)');
           serverStore.reportSuccess();
+          if (!this.isInitialLoaded) {
+            void this.fetchInitialBoard();
+          }
           this.stompClient?.subscribe('/topic/board', (message) => {
             const pixelData = JSON.parse(message.body);
             this.updatePixelFromWS(pixelData);
@@ -221,22 +226,40 @@ export const useRPlaceStore = defineStore('rplace', {
       if (this.stompClient) {
         this.stompClient.deactivate();
         this.stompClient = null;
-        console.log('WebSocket déconnecté');
       }
+    },
+
+    reset() {
+      if (cooldownTimer) {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+      }
+      if (soldeTimer) {
+        clearTimeout(soldeTimer);
+        soldeTimer = null;
+      }
+      this.cooldownMs = 0;
+      this.cooldownSeconds = 0;
+      this.isInitialLoaded = false;
+      this.ownedColors = [];
+      this.errorMessage = '';
+      this.soldePannelMessage = '';
     },
 
     updatePixelFromWS(data: PixelData | PixelData[]) {
       const authStore = useAuthStore();
       const gameStore = useGameStore();
+      const structuresStore = useStructuresStore();
 
       const processSinglePixel = (pixelData: PixelData) => {
         const index = pixelData.y * this.gridSize + pixelData.x;
 
-        if (pixelData.ownerName === authStore.user?.username) {
+        if (pixelData.ownerName === authStore.user?.username && !pixelData.free) {
           const oldPixel = this.pixels[index];
-          const pricePaid = oldPixel ? getEffectivePixelPrice(oldPixel, this.initialPrice) : this.initialPrice;
+          const pricePaid = oldPixel
+            ? getEffectivePixelPrice(oldPixel, this.initialPrice, structuresStore.structures, authStore.user?.username)
+            : this.initialPrice;
           gameStore.money -= pricePaid;
-          console.log(`Déduction locale : -${pricePaid} moneys. Nouveau solde : ${gameStore.money}`);
         }
 
         this.pixels[index] = pixelData;
@@ -250,16 +273,22 @@ export const useRPlaceStore = defineStore('rplace', {
     },
 
     placePixel(x: number, y: number) {
+      const authStore = useAuthStore();
       const gameStore = useGameStore();
+      const structuresStore = useStructuresStore();
       const index = y * this.gridSize + x;
       const pixel = this.pixels[index];
 
-      // TODO : afficher un message à l'utilisateur
-      if (this.cooldownSeconds > 0) {
+      if (this.cooldownMs > 0) {
         throw new Error(`Cooldown actif: encore ${this.cooldownSeconds}s`);
       }
 
-      const effectivePrice = getEffectivePixelPrice(pixel, this.initialPrice);
+      const effectivePrice = getEffectivePixelPrice(
+        pixel,
+        this.initialPrice,
+        structuresStore.structures,
+        authStore.user?.username
+      );
       if (pixel && gameStore.money < effectivePrice) {
         this.triggerSoldePannel("Solde insuffisant !");
         throw new Error("Solde insuffisant !");
@@ -275,17 +304,36 @@ export const useRPlaceStore = defineStore('rplace', {
         body: JSON.stringify(payload)
       });
 
-      this.startCooldown(1);
+      this.startCooldown();
     },
 
-    startCooldown(seconds: number) {
-      this.cooldownSeconds = seconds;
-      const timer = setInterval(() => {
-        this.cooldownSeconds--;
-        if (this.cooldownSeconds <= 0) {
-          clearInterval(timer);
+    startCooldown(durationMs?: number) {
+      if (cooldownTimer) {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+      }
+
+      const structuresStore = useStructuresStore();
+      const targetDurationMs = Math.max(0, durationMs ?? structuresStore.effectiveCooldownMs);
+      if (targetDurationMs === 0) {
+        this.cooldownMs = 0;
+        this.cooldownSeconds = 0;
+        return;
+      }
+
+      const endsAt = Date.now() + targetDurationMs;
+      this.cooldownMs = targetDurationMs;
+      this.cooldownSeconds = Math.ceil(targetDurationMs / 100) / 10;
+
+      cooldownTimer = setInterval(() => {
+        const remaining = Math.max(0, endsAt - Date.now());
+        this.cooldownMs = remaining;
+        this.cooldownSeconds = remaining > 0 ? Math.ceil(remaining / 100) / 10 : 0;
+        if (remaining <= 0 && cooldownTimer) {
+          clearInterval(cooldownTimer);
+          cooldownTimer = null;
         }
-      }, 1000);
+      }, 50);
     },
 
     async fetchOwnedColors() {

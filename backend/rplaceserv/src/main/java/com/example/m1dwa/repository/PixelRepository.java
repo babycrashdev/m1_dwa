@@ -42,6 +42,9 @@ public interface PixelRepository extends JpaRepository<Pixel, Long> {
             @Param("minY") int minY,
             @Param("maxY") int maxY);
 
+    @Query("SELECT p.x, p.y, u.id, p.isCapital FROM Pixel p LEFT JOIN p.lastModifiedBy u")
+    List<Object[]> findAllGridOwnership();
+
     boolean existsByXAndY(int x, int y);
     boolean existsByLastModifiedBy(User user);
     boolean existsByLastModifiedByAndIsCapitalTrue(User user);

@@ -114,15 +114,13 @@ class StructureSchedulerAndSynergyTest {
         return s;
     }
 
-    private List<Pixel> gridWithEnemies(int size, User enemy, int enemyCount) {
-        List<Pixel> pixels = new ArrayList<>();
+    private List<Object[]> ownershipRowsWithEnemies(int size, User enemy, int enemyCount) {
+        List<Object[]> rows = new ArrayList<>();
         // Perimeter around (10,10)-(12,12): top row (10..12, 9)
         for (int i = 0; i < enemyCount; i++) {
-            Pixel p = new Pixel(10 + i, 9, "#3690EA", Biome.PLAINE);
-            p.setLastModifiedBy(enemy);
-            pixels.add(p);
+            rows.add(new Object[]{10 + i, 9, enemy.getId(), Boolean.FALSE});
         }
-        return pixels;
+        return rows;
     }
 
     @Test
@@ -134,16 +132,18 @@ class StructureSchedulerAndSynergyTest {
         slot.setBroken(false);
 
         Structure garage = buildStructure(77L, alice, "GARAGE", 10, 10, 3, 2, 10, slot);
+        garage.setRegenToggle(true);
 
         StructureScheduler scheduler = new StructureScheduler(
                 structureRepository, pixelRepository, slotRepository, gameConfigService, messagingTemplate);
 
         when(structureRepository.findAll()).thenReturn(List.of(garage));
-        when(pixelRepository.findAll()).thenReturn(gridWithEnemies(3, bob, 3)); // 3 >= size(3)
+        when(pixelRepository.findAllGridOwnership()).thenReturn(ownershipRowsWithEnemies(3, bob, 3)); // 3 >= size(3)
 
-        // Tick 1: HP 2 -> 1 (UPDATED)
+        // Tick 1: HP 2 -> 1 (UPDATED), regenToggle reset to false under siege
         scheduler.processStructuresTick();
         assertThat(garage.getHp()).isEqualTo(1);
+        assertThat(garage.isRegenToggle()).isFalse();
         assertThat(slot.isBroken()).isFalse();
         verify(structureRepository).save(garage);
         verify(messagingTemplate).convertAndSend(eq("/topic/structures"), argThat((Object o) ->
@@ -159,6 +159,29 @@ class StructureSchedulerAndSynergyTest {
     }
 
     @Test
+    void schedulerShouldCountMultiPlayerSiegeAcrossDifferentEnemies() {
+        User charlie = new User();
+        charlie.setId(3L);
+        charlie.setUsername("charlie");
+
+        Structure garage = buildStructure(79L, alice, "GARAGE", 10, 10, 3, 5, 10, null);
+        StructureScheduler scheduler = new StructureScheduler(
+                structureRepository, pixelRepository, slotRepository, gameConfigService, messagingTemplate);
+
+        List<Object[]> mixedEnemies = List.of(
+                new Object[]{10, 9, bob.getId(), Boolean.FALSE},
+                new Object[]{11, 9, bob.getId(), Boolean.FALSE},
+                new Object[]{12, 9, charlie.getId(), Boolean.FALSE}
+        );
+
+        when(structureRepository.findAll()).thenReturn(List.of(garage));
+        when(pixelRepository.findAllGridOwnership()).thenReturn(mixedEnemies);
+
+        scheduler.processStructuresTick();
+        assertThat(garage.getHp()).isEqualTo(4);
+    }
+
+    @Test
     void schedulerShouldRegenerateOneHpEveryTwoTicksWhenUnderThreshold() {
         Slot slot = new Slot();
         slot.setId(56L);
@@ -171,7 +194,7 @@ class StructureSchedulerAndSynergyTest {
                 structureRepository, pixelRepository, slotRepository, gameConfigService, messagingTemplate);
 
         when(structureRepository.findAll()).thenReturn(List.of(garage));
-        when(pixelRepository.findAll()).thenReturn(gridWithEnemies(3, bob, 2)); // 2 < 3
+        when(pixelRepository.findAllGridOwnership()).thenReturn(ownershipRowsWithEnemies(3, bob, 2)); // 2 < 3
 
         // Tick 1: regenToggle false -> true, HP stays 5
         scheduler.processStructuresTick();
@@ -184,6 +207,45 @@ class StructureSchedulerAndSynergyTest {
         assertThat(garage.isRegenToggle()).isFalse();
         verify(messagingTemplate, times(1)).convertAndSend(eq("/topic/structures"), argThat((Object o) ->
                 o instanceof Map<?, ?> m && "UPDATED".equals(m.get("action"))));
+    }
+
+    @Test
+    void schedulerShouldAutoExpandOnFactoryProcWithLockAndFreeDtoFlag() {
+        Structure factory = buildStructure(90L, alice, "FACTORY", 10, 10, 5, 25, 25, null);
+
+        StructureScheduler deterministicScheduler = new StructureScheduler(
+                structureRepository, pixelRepository, slotRepository, gameConfigService, messagingTemplate) {
+            @Override
+            protected double nextRandomDouble() {
+                return 0.0; // Guaranteed < 0.02
+            }
+
+            @Override
+            protected int nextRandomInt(int bound) {
+                return 0;
+            }
+        };
+
+        // Alice owns (50,50); neighbors in grid exist with neutral (51,50)
+        List<Object[]> ownershipRows = List.<Object[]>of(
+                new Object[]{50, 50, alice.getId(), Boolean.TRUE}
+        );
+        Pixel target = new Pixel(51, 50, "#FFFFFF", Biome.PLAINE);
+
+        when(structureRepository.findAll()).thenReturn(List.of(factory));
+        when(pixelRepository.findAllGridOwnership()).thenReturn(ownershipRows);
+        when(pixelRepository.findAllInAreaWithLock(51, 51, 50, 50)).thenReturn(List.of(target));
+
+        deterministicScheduler.processStructuresTick();
+
+        assertThat(target.getLastModifiedBy()).isEqualTo(alice);
+        verify(pixelRepository).findAllInAreaWithLock(51, 51, 50, 50);
+        verify(pixelRepository).save(target);
+        verify(messagingTemplate).convertAndSend(eq("/topic/board"), argThat((Object o) ->
+                o instanceof com.example.m1dwa.dto.PixelDTO dto
+                        && dto.x() == 51
+                        && dto.y() == 50
+                        && dto.free()));
     }
 
     @Test
@@ -284,5 +346,41 @@ class StructureSchedulerAndSynergyTest {
 
         clickerService.syncMoneys("alice", new ClickerSyncRequest(200L, 10L, 5L));
         verify(walletRepository).incrementMoneys(1L, 200L);
+    }
+
+    @Test
+    void pixelServiceShouldApplyGarageDiscountAndConcessionPenalty() {
+        Structure garage = buildStructure(10L, alice, "GARAGE", 10, 10, 3, 10, 10, null);
+        Structure concession = buildStructure(11L, bob, "CONCESSION", 60, 60, 5, 30, 30, null);
+
+        when(structureRepository.findAll()).thenReturn(List.of(garage, concession));
+        when(pixelRepository.existsByLastModifiedByAndIsCapitalTrue(alice)).thenReturn(true);
+
+        // GARAGE -15% on (15, 10) within radius 5 of (10..12, 10..12)
+        Pixel ownedNearGarage = new Pixel(14, 10, "#FF4500", Biome.PLAINE);
+        ownedNearGarage.setLastModifiedBy(alice);
+        Pixel targetNearGarage = new Pixel(15, 10, "#FFFFFF", Biome.PLAINE);
+        targetNearGarage.setPrice(100L);
+
+        when(pixelRepository.findOwnedInArea(alice, 14, 16, 9, 11)).thenReturn(List.of(ownedNearGarage));
+        when(pixelRepository.findAllInAreaWithLock(15, 15, 10, 10)).thenReturn(List.of(targetNearGarage));
+        when(walletRepository.decrementMoneys(1L, 85L)).thenReturn(1);
+
+        pixelService.placePixel(new PlacePixelRequest(15, 10, "#FF4500"), "alice");
+        verify(walletRepository).decrementMoneys(1L, 85L);
+
+        // CONCESSION enemy x1.5 on (66, 60) owned by bob within radius 7 of (60..64, 60..64)
+        Pixel ownedNearConcession = new Pixel(65, 60, "#FF4500", Biome.PLAINE);
+        ownedNearConcession.setLastModifiedBy(alice);
+        Pixel bobNearConcession = new Pixel(66, 60, "#3690EA", Biome.PLAINE);
+        bobNearConcession.setLastModifiedBy(bob);
+        bobNearConcession.setPrice(100L);
+
+        when(pixelRepository.findOwnedInArea(alice, 65, 67, 59, 61)).thenReturn(List.of(ownedNearConcession));
+        when(pixelRepository.findAllInAreaWithLock(66, 66, 60, 60)).thenReturn(List.of(bobNearConcession));
+        when(walletRepository.decrementMoneys(1L, 150L)).thenReturn(1);
+
+        pixelService.placePixel(new PlacePixelRequest(66, 60, "#FF4500"), "alice");
+        verify(walletRepository).decrementMoneys(1L, 150L);
     }
 }

@@ -35,11 +35,13 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useAuthStore } from '../../stores/auth';
 import { useRPlaceStore } from '../../stores/rplace';
 import { useStructuresStore } from '../../stores/rplace/structures';
 import { formatNumber } from '../../scripts/common/formatNumber';
 import { getBiomeMeta, getEffectivePixelPrice } from '../../scripts/rplace/biomes';
 
+const authStore = useAuthStore();
 const rplaceStore = useRPlaceStore();
 const structuresStore = useStructuresStore();
 
@@ -52,7 +54,12 @@ const hoveredStructure = computed(() => {
 const biomeMeta = computed(() => getBiomeMeta(rplaceStore.hoveredPixelData?.biome));
 
 const effectivePrice = computed(() =>
-  getEffectivePixelPrice(rplaceStore.hoveredPixelData, rplaceStore.initialPrice)
+  getEffectivePixelPrice(
+    rplaceStore.hoveredPixelData,
+    rplaceStore.initialPrice,
+    structuresStore.structures,
+    authStore.user?.username
+  )
 );
 
 const previewColor = computed(() => {

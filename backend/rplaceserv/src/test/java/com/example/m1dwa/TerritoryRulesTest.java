@@ -239,4 +239,35 @@ class TerritoryRulesTest {
         assertThat(seaDto.price()).isEqualTo(15L);
         verify(walletRepository).decrementMoneys(eq(1L), eq(30L)); // 10 * 3
     }
+
+    @Test
+    void brushShouldBeRejectedAtomicallyWhenBalanceInsufficientForFullBrush() {
+        aliceWallet.setMoneys(10L); // Enough for 1 pixel only
+
+        Pixel owned = new Pixel(10, 10, "#FF4500", Biome.PLAINE);
+        owned.setLastModifiedBy(alice);
+        owned.setCapital(true);
+
+        Pixel nonAdjacent = new Pixel(12, 10, "#FFFFFF", Biome.PLAINE);
+        nonAdjacent.setPrice(10L);
+        Pixel adjacent = new Pixel(11, 10, "#FFFFFF", Biome.PLAINE);
+        adjacent.setPrice(10L);
+
+        when(brushRepository.findByUserUsername("alice")).thenReturn(List.of(new Brush(alice, "3x3")));
+        when(pixelRepository.existsByLastModifiedByAndIsCapitalTrue(alice)).thenReturn(true);
+        when(pixelRepository.findOwnedInArea(alice, 10, 13, 9, 11)).thenReturn(List.of(owned));
+        when(pixelRepository.findAllInAreaWithLock(11, 12, 10, 10)).thenReturn(List.of(nonAdjacent, adjacent));
+
+        List<PlacePixelRequest> req = List.of(
+                new PlacePixelRequest(12, 10, "#FF4500"),
+                new PlacePixelRequest(11, 10, "#FF4500")
+        );
+
+        assertThatThrownBy(() -> pixelService.placePixels(req, "alice"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Solde insuffisant");
+
+        verify(pixelRepository, never()).saveAllAndFlush(anyList());
+        verify(walletRepository, never()).decrementMoneys(anyLong(), anyLong());
+    }
 }

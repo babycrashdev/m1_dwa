@@ -69,7 +69,7 @@ public class StructureService {
         int size = def.getSize();
         int gridSize = gameConfigService.getRplaceConfig().getGridSize();
 
-        if (x < 0 || y < 0 || x + size > gridSize || y + size > gridSize) {
+        if (x < 0 || y < 0 || x > gridSize - size || y > gridSize - size) {
             throw new IllegalArgumentException("Zone hors des limites de la grille");
         }
 

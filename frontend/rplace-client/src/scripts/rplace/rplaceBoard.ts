@@ -81,7 +81,7 @@ export function useRPlaceBoard() {
     if (loaded) updateBuffer();
   });
 
-  store.$onAction(({ name, args, after }) => {
+  const unsubscribeOnAction = store.$onAction(({ name, args, after }) => {
     if (name === 'updatePixelFromWS') {
       after(() => {
         const [data] = args as [PixelData | PixelData[]];
@@ -93,6 +93,9 @@ export function useRPlaceBoard() {
       });
     }
   });
+
+  let isUnmounted = false;
+  let mountedCanvas: HTMLCanvasElement | null = null;
 
   const camera = {
     x: 0,
@@ -330,7 +333,7 @@ export function useRPlaceBoard() {
               ctx.imageSmoothingEnabled = false;
             }
             ctx.restore();
-          } else if (store.cooldownSeconds === 0) {
+          } else if (store.cooldownMs === 0) {
             ctx.save();
             ctx.translate(offsetX, 0);
             ctx.fillStyle = store.selectedColor;
@@ -526,22 +529,26 @@ export function useRPlaceBoard() {
   onMounted(async () => {
     if (canvasRef.value) {
       await store.fetchConfig();
+      if (isUnmounted || !canvasRef.value) return;
 
       setupBuffer();
 
-      ctx = canvasRef.value.getContext('2d', { alpha: false });
+      const canvas = canvasRef.value;
+      mountedCanvas = canvas;
+      ctx = canvas.getContext('2d', { alpha: false });
       if (ctx) {
         ctx.imageSmoothingEnabled = false;
       }
 
       handleResize();
       window.addEventListener('resize', handleResize);
-      canvasRef.value.addEventListener('mousedown', handleMouseDown);
+      canvas.addEventListener('mousedown', handleMouseDown);
       window.addEventListener('mousemove', handleMouseMove);
       window.addEventListener('mouseup', handleMouseUp);
-      canvasRef.value.addEventListener('wheel', handleWheel, { passive: false });
+      canvas.addEventListener('wheel', handleWheel, { passive: false });
 
       await store.fetchInitialBoard();
+      if (isUnmounted) return;
 
       updateBuffer();
 
@@ -550,9 +557,16 @@ export function useRPlaceBoard() {
   });
 
   onUnmounted(() => {
+    isUnmounted = true;
+    unsubscribeOnAction();
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('mousemove', handleMouseMove);
     window.removeEventListener('mouseup', handleMouseUp);
+    if (mountedCanvas) {
+      mountedCanvas.removeEventListener('mousedown', handleMouseDown);
+      mountedCanvas.removeEventListener('wheel', handleWheel);
+      mountedCanvas = null;
+    }
     cancelAnimationFrame(animationFrame);
   });
 

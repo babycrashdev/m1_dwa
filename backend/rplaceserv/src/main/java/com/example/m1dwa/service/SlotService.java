@@ -17,6 +17,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -120,12 +122,23 @@ public class SlotService {
             throw new IllegalArgumentException("Type de bâtiment requis");
         }
         String normalizedType = buildingType.trim().toUpperCase();
+        UpgradeDefinition config = gameConfigService.getUpgrades().get(normalizedType);
+        if (config == null || !"BUILDING".equals(config.getCategory())) {
+            throw new IllegalArgumentException("Type de bâtiment invalide : " + buildingType);
+        }
+
         User user = userRepository.findByUsername(username).orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
 
         Slot slot = slotRepository.findByUserAndSlotIndex(user, slotIndex).orElseThrow(() -> new RuntimeException("Slot non trouvé"));
 
         if (!slot.isUnlocked()) {
             throw new RuntimeException("Le slot est verrouillé");
+        }
+        if (slot.isBroken()) {
+            throw new IllegalArgumentException("Ce slot est cassé et doit être réparé avant toute modification");
+        }
+        if (structureRepository.existsBySlot(slot)) {
+            throw new IllegalArgumentException("Ce slot est actuellement déployé sur r/place");
         }
 
         Upgrade upgrade = upgradeRepository.findFirstByUserAndType(user, normalizedType)
@@ -140,8 +153,7 @@ public class SlotService {
         LocalDateTime now = LocalDateTime.now();
         slot.setLastAutoBonusAt(now);
         
-        var config = gameConfigService.getUpgrades().get(normalizedType);
-        if (config != null && config.getBoosts() != null) {
+        if (config.getBoosts() != null) {
             long durationMs = config.getBoosts().getDurationMs();
             slot.setLastBoostAt(now.minus(java.time.Duration.ofMillis(durationMs + 1000)));
         } else {
@@ -223,11 +235,15 @@ public class SlotService {
         User user = userRepository.findByUsername(username).orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
         Slot slot = slotRepository.findByUserAndSlotIndex(user, slotIndex).orElseThrow(() -> new RuntimeException("Slot non trouvé"));
 
+        if (slot.isBroken()) {
+            throw new IllegalArgumentException("Impossible de détruire un bâtiment cassé : réparez-le d'abord");
+        }
+
         structureRepository.findBySlot(slot).ifPresent(structure -> {
             Long structureId = structure.getId();
             Long slotId = slot.getId();
             structureRepository.delete(structure);
-            messagingTemplate.convertAndSend("/topic/structures", Map.of(
+            sendAfterCommit("/topic/structures", Map.of(
                     "action", "DESTROYED",
                     "structureId", structureId,
                     "slotId", slotId != null ? slotId : -1L
@@ -238,12 +254,24 @@ public class SlotService {
         slot.setLastBoostAt(null);
         slot.setLastAutoBonusAt(null);
         slot.setParcelPresent(false);
-        slot.setBroken(false);
         slotRepository.save(slot);
         scoreboardService.pushScoreboard();
 
         log.info("Utilisateur {} a détruit le bâtiment sur le slot {}", username, slotIndex);
         return getSlots(username);
+    }
+
+    private void sendAfterCommit(String destination, Object payload) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    messagingTemplate.convertAndSend(destination, payload);
+                }
+            });
+        } else {
+            messagingTemplate.convertAndSend(destination, payload);
+        }
     }
 
     @Transactional
