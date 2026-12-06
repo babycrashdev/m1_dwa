@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -333,7 +334,7 @@ public class SlotService {
         long baseCooldownMs = config.getBoosts().getCooldownMs();
         long reductionMs = 0;
 
-        for (java.util.Map.Entry<String, UpgradeDefinition.SubUpgradeDefinition> entry : config.getUpgrades().entrySet()) {
+        for (var entry : config.getUpgrades().entrySet()) {
             if (entry.getValue().getReductionPerLevelMs() != null) {
                 reductionMs += (long) upgrade.getEfficiencyLevel() * entry.getValue().getReductionPerLevelMs();
             }
@@ -343,7 +344,7 @@ public class SlotService {
         long currentDurationMs = config.getBoosts().getDurationMs() + (long)(upgrade.getLevel() - 1) * config.getBoosts().getIncreaseDurationMs();
         long totalWaitMs = currentDurationMs + finalCooldownMs;
 
-        LocalDateTime nextAvailable = slot.getLastBoostAt().plusNanos(totalWaitMs * 1_000_000L);
+        LocalDateTime nextAvailable = slot.getLastBoostAt().plus(Duration.ofMillis(totalWaitMs));
         return !now.isBefore(nextAvailable);
     }
 }
