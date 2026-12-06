@@ -1,6 +1,6 @@
 # Contexte Technique de Référence — `m1_dwa` (*RplaceClicker*)
 
-> **Dernière mise à jour** : `2026-12-01` (Branche `deploy` depuis `dev_damien` : configuration Cloudflare Workers Static Assets `rplace.babycrash.fr`, job CI `deploy-frontend`, documentation Cloudflare Tunnel `api-rplace.babycrash.fr`, `EN ATTENTE DNS`).
+> **Dernière mise à jour** : `2026-12-06` (Ajout des fonctionnalités Équipes `/api/teams/**` et Chat global STOMP + correctifs d'audit P0/P1/P2).
 
 ---
 
@@ -80,11 +80,11 @@ Application web hybride combinant :
 - **19 fichiers de ressources** (`src/main/resources/`) : `application.properties`, `config.yml`, `tips.yml`, `logback-spring.xml`, et `upgrades/*.yml` (15 fichiers : `affaires`, `carrossier`, `concession`, `deliverer`, `drone`, `entrepot`, `expedition`, `factory`, `garage`, `hyperloop`, `robot`, `teleporter`, `truck`, `worker`, `zeppelin`).
 - **Sécurité** (`SecurityConfig.java:30-80`) : Spring Security stateless + `BCryptPasswordEncoder` + `JwtAuthenticationFilter` (`Authorization: Bearer <token>`) ; rôle unique `"ROLE_USER"` (`CustomUserDetailsService.java:28`).
 
-### 3.3 Modèle de données réel (8 tables `@Entity` vs 1 seule documentée dans `docs/db_schema.md`)
+### 3.3 Modèle de données réel (10 tables `@Entity` vs 1 seule documentée dans `docs/db_schema.md`)
 
 | Table | Entité (`model/`) | Colonnes clés & relations | Référence |
 |---|---|---|---|
-| `users` | `User` | `id` (PK), `username` (UK), `password`, `age`, `country`, `lastPixelPlacedAt`, `lastClickerSyncAt` ; `@OneToOne` `wallet`, `userStats` | `User.java:13-55` |
+| `users` | `User` | `id` (PK), `username` (UK), `password`, `age`, `country`, `lastPixelPlacedAt`, `lastClickerSyncAt`, `team_id` (FK -> `teams.id`), `teamJoinedAt` ; `@OneToOne` `wallet`, `userStats` ; `@ManyToOne` `team` | `User.java` |
 | `wallets` | `Wallet` | `id` (PK), `user_id` (FK), `moneys`, `pixelRecordSeconds` | `Wallet.java:9-33` |
 | `user_stats` | `UserStats` | `id` (PK), `user_id` (FK), 8 compteurs (`totalPixelsPlaced`, `timesOverwritten`, `totalClicks`, `totalParcelsGenerated`, `totalMoneyGenerated`, `totalMoneySpent`, `mostExpensivePixelPrice`, `totalGameTimeSeconds`) | `UserStats.java:9-55` |
 | `pixels` | `Pixel` | `id` (PK), `x`, `y`, `color`, `lastModifiedAt`, `price` (défaut `10`), `user_id` (`lastModifiedBy`) | `Pixel.java:9-44` |
@@ -92,24 +92,32 @@ Application web hybride combinant :
 | `upgrades` | `Upgrade` | `id` (PK), `user_id` (FK), `type`, `level`, `efficiencyLevel`, `productionLevel` ; UK `(user_id, type)` | `Upgrade.java:9-41` |
 | `brush` | `Brush` | `id` (PK), `user_id` (FK), `brushUpgrade` (`varchar(20)`) | `Brush.java:9-34` |
 | `colors` | `Color` | `id` (PK), `user_id` (FK), `colorCode` (`varchar(7)`) | `Color.java:9-34` |
+| `teams` | `Team` | `id` (PK), `name` (UK, `varchar(30)`), `leader_id` (FK UK -> `users.id`), `createdAt` ; `@OneToMany` `members` (max 10) | `Team.java:13-41` |
+| `team_invitations` | `TeamInvitation` | `id` (PK), `team_id` (FK -> `teams.id`), `invited_user_id` (FK -> `users.id`), `invited_by_id` (FK -> `users.id`), `status` (`PENDING`/`ACCEPTED`/`DECLINED`/`CANCELLED`), `createdAt` | `TeamInvitation.java:10-45` |
 
 ### 3.4 Surface API REST & WebSocket STOMP
 
-- **Endpoints REST publics** (`SecurityConfig.java:53-59`) :
+- **Endpoints REST publics** (`SecurityConfig.java:53-69`) :
   - `POST /api/auth/login`, `POST /api/auth/register` (`AuthController.java:55-105`)
   - `GET /api/pixels` (`PixelController.java:23-27`), `GET /api/scoreboard` (`ScoreboardController.java:21-24`)
   - `GET /api/config/{rplace,clicker,tips}` (`ConfigController.java:23-44`)
   - `GET /api/user/{username}/stats` (`UserController.java:60-67`)
-- **Endpoints REST authentifiés** (`SecurityConfig.java:60`) :
-  - `GET /api/user/me`, `PUT /api/user/profile` (`UserController.java:32-49,69-93`)
+- **Endpoints REST authentifiés** (`SecurityConfig.java:68`) :
+  - `GET /api/user/me` (inclut `team: { id, name, role } | null`), `PUT /api/user/profile` (`UserController.java`)
   - `GET /api/user/rplace/brushes/owned`, `POST /api/user/rplace/brushes/buy` (`BrushController.java:18-36`)
   - `GET /api/user/rplace/colors/owned`, `POST /api/user/rplace/colors/buy` (`ColorController.java:18-38`)
   - `GET /api/user/clicker/state`, `POST /api/user/clicker/upgrade`, `POST /api/user/clicker/sync` (`ClickerController.java:23-48`)
   - `GET /api/user/clicker/map`, `POST /api/user/clicker/map/{unlock,place,boost,boost-all,destroy,parcel-spawned,parcel-collected}` (`MapController.java:24-83`)
-- **WebSocket STOMP** (`WebSocketConfig.java:20-38`, `PixelWSController.java:21-46`) :
-  - Handshake : `/ws` exposé **avec SockJS ET en WebSocket natif brut** (le frontend utilise **uniquement le WebSocket natif** via `@stomp/stompjs` sans `sockjs-client`, `frontend/rplace-client/src/stores/rplace.ts:110`).
-  - Publications client (`/app/*`) : `/app/place`, `/app/place-brush`.
-  - Souscriptions serveur (`/topic/*`) : `/topic/board`, `/topic/scoreboard`, `/topic/stats/{username}`.
+  - **Équipes (`TeamController.java`)** :
+    - `POST /api/teams` (création, coût `500` moneys), `GET /api/teams` (liste agrégée), `GET /api/teams/me` (`200` ou `204`), `GET /api/teams/{teamId}`
+    - `PUT /api/teams/{teamId}/name`, `DELETE /api/teams/{teamId}` (dissolution), `POST /api/teams/leave`
+    - `DELETE /api/teams/{teamId}/members/{username}` (expulsion), `POST /api/teams/{teamId}/transfer-leadership`
+    - `POST /api/teams/{teamId}/invitations`, `GET /api/teams/{teamId}/invitations`, `DELETE /api/teams/{teamId}/invitations/{invitationId}`
+    - `GET /api/teams/invitations`, `POST /api/teams/invitations/{invitationId}/accept`, `POST /api/teams/invitations/{invitationId}/decline`
+- **WebSocket STOMP** (`WebSocketConfig.java:24-46`, `AuthChannelInterceptor.java`, `PixelWSController.java`, `ChatWSController.java`) :
+  - Handshake : `/ws` en WebSocket natif brut (sans SockJS), authentification JWT obligatoire sur `CONNECT` ; `SEND` restreint aux destinations `/app/**` authentifiées.
+  - Publications client (`/app/*`) : `/app/place`, `/app/place-brush`, `/app/chat`.
+  - Souscriptions serveur (`/topic/*`, `/user/queue/*`) : `/topic/board`, `/topic/scoreboard`, `/topic/stats/{username}` (restreint à l'utilisateur courant), `/topic/chat`, `/user/queue/chat-errors` (retours d'erreur privés du chat ; accès direct `/queue/*` interdit).
 
 ### 3.5 Frontend Vue 3 (`frontend/rplace-client/src/`)
 - **108 fichiers dans `src/`** : `main.ts`, `App.vue`, `plugins/axios.ts`, 20 assets, 23 composants `.vue` (`Clicker`, `RPlace`, `Register`, `Rules` + `clicker/*`, `common/*`, `rplace/*`), 13 stores Pinia (`app`, `auth`, `rplace`, `stats` + `clicker/*`, `common/*`, `rplace/*`), 24 scripts `.ts`, 25 feuilles CSS.

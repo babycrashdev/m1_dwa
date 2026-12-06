@@ -12,7 +12,12 @@
 
       <div class="user-header">
         <span class="username">{{ profileData.username }}</span>
-        <span class="country" v-if="authStore.isAuthenticated">{{ profileData.country }}</span>
+        <div class="user-meta-row" v-if="authStore.isAuthenticated">
+          <span class="country">{{ profileData.country }}</span>
+          <span class="team-badge" v-if="authStore.user?.team">
+            🛡️ {{ authStore.user.team.name }}<span v-if="authStore.user.team.role === 'LEADER'"> 👑</span>
+          </span>
+        </div>
       </div>
     </div>
 
