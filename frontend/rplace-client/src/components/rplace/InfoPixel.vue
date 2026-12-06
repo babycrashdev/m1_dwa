@@ -8,6 +8,10 @@
       </div>
       
       <div class="tooltip-body">
+        <div v-if="hoveredStructure" class="info-row">
+          <span class="label">Bâtiment</span>
+          <span class="value">{{ hoveredStructure.buildingType }} ({{ hoveredStructure.hp }}/{{ hoveredStructure.maxHp }} PV)</span>
+        </div>
         <div class="info-row">
           <span class="label">Biome</span>
           <span class="value biome-value">
@@ -32,10 +36,18 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRPlaceStore } from '../../stores/rplace';
+import { useStructuresStore } from '../../stores/rplace/structures';
 import { formatNumber } from '../../scripts/common/formatNumber';
 import { getBiomeMeta, getEffectivePixelPrice } from '../../scripts/rplace/biomes';
 
 const rplaceStore = useRPlaceStore();
+const structuresStore = useStructuresStore();
+
+const hoveredStructure = computed(() => {
+  const p = rplaceStore.hoveredPixelData;
+  if (!p) return undefined;
+  return structuresStore.getStructureAtPixel(p.x, p.y);
+});
 
 const biomeMeta = computed(() => getBiomeMeta(rplaceStore.hoveredPixelData?.biome));
 

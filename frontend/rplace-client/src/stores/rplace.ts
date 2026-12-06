@@ -8,6 +8,7 @@ import { useGameStore } from './clicker/game';
 import { useServerStore } from './common/serverStore';
 import { useScoreboardStore } from './rplace/scoreboard';
 import { useStatsStore } from './stats';
+import { useStructuresStore } from './rplace/structures';
 import { API_URL, WS_URL } from '../config/env';
 import { getEffectivePixelPrice, type BiomeType } from '../scripts/rplace/biomes';
  
@@ -98,7 +99,11 @@ export const useRPlaceStore = defineStore('rplace', {
       if (this.gridSize === 0) await this.fetchConfig();
 
       try {
-        const response = await axios.get(`${API_URL}/api/pixels`);
+        const structuresStore = useStructuresStore();
+        const [response] = await Promise.all([
+          axios.get(`${API_URL}/api/pixels`),
+          structuresStore.fetchStructures()
+        ]);
         if (Array.isArray(response.data)) {
           response.data.forEach((pixel: any) => {
             const index = pixel.y * this.gridSize + pixel.x;
@@ -179,6 +184,16 @@ export const useRPlaceStore = defineStore('rplace', {
 
           const statsStore = useStatsStore();
           statsStore.subscribeToMyStats();
+
+          const structuresStore = useStructuresStore();
+          this.stompClient?.subscribe('/topic/structures', (message) => {
+            try {
+              const event = JSON.parse(message.body);
+              structuresStore.handleStructureEvent(event);
+            } catch (e) {
+              console.error('[Structures] Erreur parsing event WS', e);
+            }
+          });
         },
         onStompError: (frame) => {
           console.error('[ServerSecurity] Erreur STOMP', frame);

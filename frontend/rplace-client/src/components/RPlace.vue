@@ -1,7 +1,18 @@
 <template>
   <div class="rplace-container">
     <div
-      v-if="authStore.isAuthenticated && store.isInitialLoaded && !store.hasCapital"
+      v-if="structuresStore.deployMode?.active"
+      class="deploy-banner"
+    >
+      <span>
+        🏗️ Mode déploiement : <strong>{{ structuresStore.deployMode.buildingType }}</strong>
+        ({{ structuresStore.deployMode.size }}×{{ structuresStore.deployMode.size }}) — cliquez sur votre territoire
+      </span>
+      <button class="deploy-cancel-btn" @click="structuresStore.cancelDeployMode()">Annuler</button>
+    </div>
+
+    <div
+      v-else-if="authStore.isAuthenticated && store.isInitialLoaded && !store.hasCapital"
       class="capital-banner"
     >
       👑 Posez votre Capitale (1 pixel, à plus de 10 blocs des autres capitales) pour fonder votre territoire !
@@ -24,6 +35,7 @@
 import { ref } from 'vue';
 import { useRPlace } from '../scripts/rplace';
 import { useAuthStore } from '../stores/auth';
+import { useStructuresStore } from '../stores/rplace/structures';
 import RPlaceBoard from './rplace/RPlaceBoard.vue';
 import CooldownTimer from './rplace/CooldownTimer.vue';
 import Scoreboard from './rplace/Scoreboard.vue';
@@ -31,6 +43,7 @@ import ScoreboardPreview from './rplace/ScoreboardPreview.vue';
 
 const { store } = useRPlace();
 const authStore = useAuthStore();
+const structuresStore = useStructuresStore();
 const isScoreboardOpen = ref(false);
 </script>
 

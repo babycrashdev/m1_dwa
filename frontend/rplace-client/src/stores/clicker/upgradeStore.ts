@@ -25,6 +25,9 @@ export interface UpgradeConfig {
     id: string; 
     category: string;
     sprite?: string;
+    size?: number;
+    maxHp?: number;
+    effectRadius?: number;
     basePrice: number;
     priceMultiplier: number;
     baseIntervalMs?: number;
@@ -150,7 +153,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
         let total = 0;
 
         mapStore.slots.forEach(slot => {
-            if (!slot.buildingType) return;
+            if (!slot.buildingType || slot.broken) return;
             
             const upg = config.value!.upgrades[slot.buildingType];
             if (!upg) return;
@@ -190,7 +193,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
         if (!config.value || !mapStore.slots) return 0;
         let total = 0;
         mapStore.slots.forEach(slot => {
-            if (slot.buildingType && getLevel(slot.buildingType) > 0) {
+            if (!slot.broken && slot.buildingType && getLevel(slot.buildingType) > 0) {
                 const upg = config.value!.upgrades[slot.buildingType];
                 if (upg) total += (upg.bonusValueBonus || 0);
             }
@@ -290,7 +293,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
 
             const mapStore = useMapStore();
             mapStore.slots.forEach(slot => {
-                if (!slot.buildingType || getLevel(slot.buildingType) <= 0) return;
+                if (!slot.buildingType || slot.broken || getLevel(slot.buildingType) <= 0) return;
 
                 const slotKey = `slot_${slot.slotIndex}`;
 
@@ -333,7 +336,7 @@ export const useUpgradeStore = defineStore('upgrade', () => {
     function getReadyBoostsCount(): number {
         const mapStore = useMapStore();
         return mapStore.slots.filter(slot => {
-            if (!slot.buildingType) return false;
+            if (!slot.buildingType || slot.broken) return false;
             return !isSlotBoostActive(slot) && getSlotBoostCooldown(slot) === 0;
         }).length;
     }
