@@ -41,7 +41,7 @@
 | Web & Sécurité | `spring-boot-starter-web`, `spring-boot-starter-security` (`6.2.2`), `spring-boot-starter-websocket` (STOMP) | `pom.xml:24-27,33-36,47-50` |
 | JWT | `io.jsonwebtoken:jjwt-{api,impl,jackson}:0.12.5` | `pom.xml:51-67` |
 | Outils & Config | `org.projectlombok:lombok` (`1.18.30`, `optional=true`), `SnakeYAML 2.2`, `Jackson 2.15.4`, `Logback 1.4.14` | `pom.xml:42-46,72-96`, `mvn dependency:tree` |
-| Test | `spring-boot-starter-test` (`JUnit 5.10.2`, `Mockito 5.7.0`, `AssertJ 3.24.2`) — **8 classes / 44 tests** (`AuthSecurityTest`, `BiomeGeneratorTest`, `ClickerAntiCheatTest`, `PixelSecurityTest`, `StructureSchedulerAndSynergyTest`, `StructureServiceTest`, `TerritoryRulesTest`, `WebSocketSecurityTest`) | `pom.xml:37-41`, `src/test/java/com/example/m1dwa/` |
+| Test | `spring-boot-starter-test` (`JUnit 5.10.2`, `Mockito 5.7.0`, `AssertJ 3.24.2`) — **8 classes / 56 tests** (`AuthSecurityTest`, `BiomeGeneratorTest`, `ClickerAntiCheatTest`, `PixelSecurityTest`, `StructureSchedulerAndSynergyTest`, `StructureServiceTest`, `TerritoryRulesTest`, `WebSocketSecurityTest`) | `pom.xml:37-41`, `src/test/java/com/example/m1dwa/` |
 | Actuator | `spring-boot-starter-actuator` (`GET /actuator/health` public, `show-details=never`) | `pom.xml`, `application.properties`, `SecurityConfig.java` |
 | Absents notables | `spring-boot-starter-validation`, Flyway/Liquibase, H2, OpenAPI/Swagger | `pom.xml` |
 
@@ -197,8 +197,8 @@ m1_dwa/
 
 | Cible | Action | Commande exacte | Statut au `2026-12-06` & Notes |
 |---|---|---|---|
-| Backend | Compiler (+ test-compile) | `cd backend/rplaceserv && mvn -B test-compile` (avec JDK 17) | **PASS** (exit `0`, 66 classes source compilées release 17, 8 classes de test). |
-| Backend | Lancer les tests & verify | `cd backend/rplaceserv && mvn -B verify` (avec JDK 17) | **PASS** (exit `0` — `Tests run: 44, Failures: 0, Errors: 0, Skipped: 0`). |
+| Backend | Compiler (+ test-compile) | `cd backend/rplaceserv && mvn -B test-compile` (avec JDK 17) | **PASS** (exit `0`, 67 classes source compilées release 17, 8 classes de test). |
+| Backend | Lancer les tests & verify | `cd backend/rplaceserv && mvn -B verify` (avec JDK 17) | **PASS** (exit `0` — `Tests run: 56, Failures: 0, Errors: 0, Skipped: 0`). |
 | Backend | Packager le JAR | `cd backend/rplaceserv && mvn clean package` | Inclus dans `mvn -B verify` et dans le `Dockerfile` multi-stage. |
 | Infra | Build & lancer BDD + Backend Docker | `cp backend/.env.example backend/.env && cd backend && docker compose up -d --build` | **PASS** (`docker compose build` et démarrage isolé contre `mariadb:11.4` validés le `2026-12-01`). |
 | Frontend | Installer dépendances | `cd frontend/rplace-client && npm ci` | **PASS** (exit `0`, 185 packages installés). |
