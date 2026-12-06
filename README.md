@@ -142,6 +142,7 @@ m1_dwa/
 │   ├── DEPLOY_CLOUDFLARE.md          # Procédure de déploiement Cloudflare Workers & Tunnel
 │   └── ...                           # Documentation historique M1 (ARCHITECTURE.md, db_schema.md, cad.md)
 ├── README.md                         # Ce fichier
+├── Rapport_Projet_M2IA.pdf           # Rapport final M2 IA (3 pages PDF)
 └── CONTRIBUTING.md                   # Guide de contribution et workflow PR
 ```
 
@@ -151,7 +152,7 @@ m1_dwa/
 - **Politique d'anonymisation** (dépôt public) : les informations sensibles (IP/nom de BDD de production, e-mail personnel, secrets JWT, UUID de tunnel Cloudflare et chemins machines locaux) ont été masquées par des marqueurs explicites (`[REDACTED_*]`, `<USER_HOME>`) et documentées dans [`docs/IA_Damien/README.md`](docs/IA_Damien/README.md).
 - Les éléments de Titouan se trouvent dans [`docs/IA_titouan/`](docs/IA_titouan/titouan_tache.md).
 - Les traces et notes de Lukas se trouvent dans [`docs/rapport_lukas/`](docs/rapport_lukas/rapport_partie_lukas.md) (`traces_lukas/` : système d'équipes, chat temps réel, audit PR et corrections).
-- **Rapport final PDF (3–4 pages)** : à placer dans `docs/` avant création du tag `rendu-final` *(Phase 2)*.
+- **Rapport final PDF (3 pages)** : [`Rapport_Projet_M2IA.pdf`](Rapport_Projet_M2IA.pdf).
 
 ---
 
