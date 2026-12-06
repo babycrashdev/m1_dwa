@@ -6,6 +6,7 @@ import com.example.m1dwa.dto.ClickerSyncRequest;
 import com.example.m1dwa.model.User;
 import com.example.m1dwa.model.Wallet;
 import com.example.m1dwa.repository.SlotRepository;
+import com.example.m1dwa.repository.StructureRepository;
 import com.example.m1dwa.repository.UpgradeRepository;
 import com.example.m1dwa.repository.UserRepository;
 import com.example.m1dwa.repository.WalletRepository;
@@ -39,6 +40,7 @@ class ClickerAntiCheatTest {
     @Mock private UserRepository userRepository;
     @Mock private WalletRepository walletRepository;
     @Mock private SlotRepository slotRepository;
+    @Mock private StructureRepository structureRepository;
     @Mock private GameConfigService gameConfigService;
     @Mock private ScoreboardService scoreboardService;
     @Mock private UserStatsService userStatsService;

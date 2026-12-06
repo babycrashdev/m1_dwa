@@ -8,6 +8,7 @@ import com.example.m1dwa.model.User;
 import com.example.m1dwa.model.Wallet;
 import com.example.m1dwa.model.Slot;
 import com.example.m1dwa.repository.SlotRepository;
+import com.example.m1dwa.repository.StructureRepository;
 import com.example.m1dwa.repository.UpgradeRepository;
 import com.example.m1dwa.repository.UserRepository;
 import com.example.m1dwa.repository.WalletRepository;
@@ -31,6 +32,7 @@ public class ClickerService {
     private final UserRepository userRepository;
     private final WalletRepository walletRepository;
     private final SlotRepository slotRepository;
+    private final StructureRepository structureRepository;
     private final GameConfigService gameConfigService;
     private final ScoreboardService scoreboardService;
     private final UserStatsService userStatsService;
@@ -195,7 +197,7 @@ public class ClickerService {
         Map<String, UpgradeDefinition> configMap = gameConfigService.getUpgrades();
         long maxCarValue = gameConfigService.getClickerConfig().getBaseCarValue();
         for (Slot slot : slots) {
-            if (!slot.isUnlocked() || slot.getBuildingType() == null) continue;
+            if (!slot.isUnlocked() || slot.isBroken() || slot.getBuildingType() == null) continue;
 
             String type = slot.getBuildingType();
             UpgradeDefinition def = configMap.get(type);
@@ -222,10 +224,12 @@ public class ClickerService {
         
         double passiveIncomePerSec = calculatePassiveIncome(upgrades);
         long maxCarValue = calculateTotalClickValue(upgrades, slots);
-
         long maxActiveIncomePerSec = 15 * maxCarValue;
-        
-        return (long) ((passiveIncomePerSec + maxActiveIncomePerSec) * seconds);
+
+        long deployedEntrepots = structureRepository.countByOwnerAndBuildingType(user, "ENTREPOT");
+        double entrepotMultiplier = 1.0 + (0.10 * deployedEntrepots);
+
+        return (long) ((passiveIncomePerSec + maxActiveIncomePerSec) * seconds * entrepotMultiplier);
     }
 
     private Upgrade getOrCreateUpgrade(User user, String type) {

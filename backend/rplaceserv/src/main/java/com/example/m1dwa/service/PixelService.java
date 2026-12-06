@@ -5,11 +5,13 @@ import com.example.m1dwa.dto.PlacePixelRequest;
 import com.example.m1dwa.model.Biome;
 import com.example.m1dwa.model.Brush;
 import com.example.m1dwa.model.Pixel;
+import com.example.m1dwa.model.Structure;
 import com.example.m1dwa.model.User;
 import com.example.m1dwa.model.Wallet;
 import com.example.m1dwa.repository.BrushRepository;
 import com.example.m1dwa.repository.ColorRepository;
 import com.example.m1dwa.repository.PixelRepository;
+import com.example.m1dwa.repository.StructureRepository;
 import com.example.m1dwa.repository.UserRepository;
 import com.example.m1dwa.repository.WalletRepository;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +50,7 @@ public class PixelService {
     private final WalletRepository walletRepository;
     private final ColorRepository colorRepository;
     private final BrushRepository brushRepository;
+    private final StructureRepository structureRepository;
     private final GameConfigService gameConfigService;
     private final ScoreboardService scoreboardService;
     private final UserStatsService userStatsService;
@@ -143,9 +146,26 @@ public class PixelService {
             throw new IllegalArgumentException("Pinceau requis non possédé pour cette forme ou taille");
         }
 
+        List<Structure> activeStructures = structureRepository.findAll();
+
+        for (PlacePixelRequest r : requests) {
+            for (Structure s : activeStructures) {
+                if (r.x() >= s.getX() && r.x() < s.getX() + s.getSize()
+                        && r.y() >= s.getY() && r.y() < s.getY() + s.getSize()) {
+                    throw new IllegalArgumentException("Impossible d'écraser une case occupée par un bâtiment actif");
+                }
+            }
+        }
+
         LocalDateTime now = LocalDateTime.now();
-        if (user.getLastPixelPlacedAt() != null && user.getLastPixelPlacedAt().plusSeconds(1).isAfter(now)) {
-            log.warn("Cooldown actif pour l'utilisateur {}", username);
+        long carrossierCount = activeStructures.stream()
+                .filter(s -> s.getOwner() != null && user.getId().equals(s.getOwner().getId())
+                        && "CARROSSIER".equalsIgnoreCase(s.getBuildingType()))
+                .count();
+        long cooldownMs = Math.max(400L, 1000L - carrossierCount * 200L);
+        if (user.getLastPixelPlacedAt() != null
+                && user.getLastPixelPlacedAt().plusNanos(cooldownMs * 1_000_000L).isAfter(now)) {
+            log.warn("Cooldown actif pour l'utilisateur {} ({} ms)", username, cooldownMs);
             return Collections.emptyList();
         }
 
@@ -210,7 +230,8 @@ public class PixelService {
 
             long basePrice = (pixel.getPrice() > 0) ? pixel.getPrice() : initialPrice;
             Biome biome = pixel.getBiome() != null ? pixel.getBiome() : Biome.PLAINE;
-            long effectiveCost = basePrice * biome.getCostMultiplier();
+            long effectiveCost = computeEffectivePixelCost(
+                    pixel.getX(), pixel.getY(), basePrice, biome, user, previousUser, activeStructures);
 
             if (estimatedBalance < effectiveCost) {
                 log.warn("Solde insuffisant pour {} au pixel ({}, {}): {} < {}", username, request.x(), request.y(),
@@ -384,5 +405,79 @@ public class PixelService {
             return;
         }
         throw new IllegalArgumentException("Couleur non autorisée: " + hex);
+    }
+
+    private long computeEffectivePixelCost(
+            int px,
+            int py,
+            long basePrice,
+            Biome biome,
+            User actor,
+            User previousOwner,
+            List<Structure> activeStructures) {
+        boolean cancelBiomePenalty = false;
+        double ownerMultiplier = 1.0;
+        double enemyMultiplier = 1.0;
+
+        boolean hasGarageDiscount = false;
+        boolean hasAffairesDiscount = false;
+        boolean hasConcessionPenalty = false;
+        boolean hasExpeditionPenalty = false;
+
+        for (Structure s : activeStructures) {
+            if (s.getOwner() == null || s.getOwner().getId() == null || s.getBuildingType() == null) continue;
+            int radius = resolveEffectRadius(s.getBuildingType());
+            if (radius <= 0) continue;
+
+            int dx = Math.max(0, Math.max(s.getX() - px, px - (s.getX() + s.getSize() - 1)));
+            int dy = Math.max(0, Math.max(s.getY() - py, py - (s.getY() + s.getSize() - 1)));
+            if (Math.max(dx, dy) > radius) continue;
+
+            String type = s.getBuildingType().toUpperCase();
+            boolean isActorOwner = s.getOwner().getId().equals(actor.getId());
+            boolean isPreviousOwnerEnemy = previousOwner != null
+                    && previousOwner.getId() != null
+                    && !previousOwner.getId().equals(actor.getId())
+                    && s.getOwner().getId().equals(previousOwner.getId());
+
+            if (isActorOwner) {
+                if ("GARAGE".equals(type) && !hasGarageDiscount) {
+                    ownerMultiplier *= 0.85;
+                    hasGarageDiscount = true;
+                } else if ("AFFAIRES".equals(type)) {
+                    cancelBiomePenalty = true;
+                    if (!hasAffairesDiscount) {
+                        ownerMultiplier *= 0.70;
+                        hasAffairesDiscount = true;
+                    }
+                }
+            } else if (isPreviousOwnerEnemy) {
+                if ("CONCESSION".equals(type) && !hasConcessionPenalty) {
+                    enemyMultiplier *= 1.50;
+                    hasConcessionPenalty = true;
+                } else if ("EXPEDITION".equals(type) && !hasExpeditionPenalty) {
+                    enemyMultiplier *= 2.00;
+                    hasExpeditionPenalty = true;
+                }
+            }
+        }
+
+        long biomeMultiplier = cancelBiomePenalty ? 1L : biome.getCostMultiplier();
+        return Math.max(1L, Math.round(basePrice * biomeMultiplier * ownerMultiplier * enemyMultiplier));
+    }
+
+    private int resolveEffectRadius(String buildingType) {
+        String key = buildingType.toUpperCase();
+        var upgrades = gameConfigService.getUpgrades();
+        if (upgrades != null && upgrades.containsKey(key) && upgrades.get(key).getEffectRadius() > 0) {
+            return upgrades.get(key).getEffectRadius();
+        }
+        return switch (key) {
+            case "GARAGE" -> 5;
+            case "CONCESSION" -> 7;
+            case "AFFAIRES" -> 9;
+            case "EXPEDITION" -> 10;
+            default -> 0;
+        };
     }
 }
