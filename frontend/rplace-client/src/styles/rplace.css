@@ -35,3 +35,17 @@
     width: 450px;
 }
 
+.area-chat {
+    position: fixed;
+    bottom: 25px;
+    left: 25px;
+    z-index: 950;
+}
+
+@media (max-width: 1150px) {
+    .area-chat {
+        bottom: 115px;
+        left: 16px;
+    }
+}
+

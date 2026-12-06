@@ -34,6 +34,19 @@
             <line x1="6" y1="20" x2="6" y2="14"></line>
           </svg>
         </button>
+
+        <button
+          @click="openTeamModal"
+          class="view-toggle-btn team-toggle-btn"
+          title="Mon Équipe"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+        </button>
       </div>
       <Rules default-tab="rplace" />
     </div>
@@ -80,6 +93,10 @@
       :username="statsUsername" 
       @close="closeStats" 
     />
+    <TeamModal
+      v-if="showTeamModal"
+      @close="closeTeamModal"
+    />
   </div>
 </template>
 
@@ -98,6 +115,7 @@
   import ColorBuyModal from './components/rplace/ColorBuyModal.vue';
   import Rules from './components/Rules.vue';
   import StatsModal from './components/common/StatsModal.vue';
+  import TeamModal from './components/common/TeamModal.vue';
   import { useApp } from './scripts/app';
   import { useAuthStore } from './stores/auth';
   import { useRPlaceStore } from './stores/rplace';
@@ -111,7 +129,10 @@
     showStatsModal, 
     statsUsername, 
     openStats, 
-    closeStats 
+    closeStats,
+    showTeamModal,
+    openTeamModal,
+    closeTeamModal
   } = useApp();
 
   provide('openStats', openStats);

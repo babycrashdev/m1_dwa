@@ -53,4 +53,14 @@ public class User {
     @lombok.EqualsAndHashCode.Exclude
     @JsonIgnore
     private UserStats userStats;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "team_id", nullable = true)
+    @lombok.ToString.Exclude
+    @lombok.EqualsAndHashCode.Exclude
+    @JsonIgnore
+    private Team team;
+
+    @Column(nullable = true)
+    private LocalDateTime teamJoinedAt;
 }
