@@ -3,21 +3,25 @@ package com.example.m1dwa.service;
 import com.example.m1dwa.config.ClickerConfig;
 import com.example.m1dwa.config.UpgradeDefinition;
 import com.example.m1dwa.model.Slot;
+import com.example.m1dwa.model.Structure;
 import com.example.m1dwa.model.Upgrade;
 import com.example.m1dwa.model.User;
 import com.example.m1dwa.model.Wallet;
 import com.example.m1dwa.repository.SlotRepository;
+import com.example.m1dwa.repository.StructureRepository;
 import com.example.m1dwa.repository.UpgradeRepository;
 import com.example.m1dwa.repository.UserRepository;
 import com.example.m1dwa.repository.WalletRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -25,12 +29,14 @@ import java.util.List;
 public class SlotService {
 
     private final SlotRepository slotRepository;
+    private final StructureRepository structureRepository;
     private final UserRepository userRepository;
     private final WalletRepository walletRepository;
     private final UpgradeRepository upgradeRepository;
     private final GameConfigService gameConfigService;
     private final ScoreboardService scoreboardService;
     private final UserStatsService userStatsService;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @Transactional
     public List<Slot> getSlots(String username) {
@@ -159,6 +165,9 @@ public class SlotService {
         if (!slot.isUnlocked() || slot.getBuildingType() == null) {
             throw new RuntimeException("Pas de bâtiment sur ce slot");
         }
+        if (slot.isBroken()) {
+            throw new IllegalArgumentException("Ce bâtiment est cassé et doit être réparé");
+        }
 
         com.example.m1dwa.config.UpgradeDefinition config = gameConfigService.getUpgrades().get(slot.getBuildingType());
         if (config == null || config.getBoosts() == null) {
@@ -189,7 +198,7 @@ public class SlotService {
         int activatedCount = 0;
 
         for (Slot slot : slots) {
-            if (!slot.isUnlocked() || slot.getBuildingType() == null) continue;
+            if (!slot.isUnlocked() || slot.getBuildingType() == null || slot.isBroken()) continue;
 
             com.example.m1dwa.config.UpgradeDefinition config = gameConfigService.getUpgrades().get(slot.getBuildingType());
             if (config == null || config.getBoosts() == null) continue;
@@ -214,10 +223,22 @@ public class SlotService {
         User user = userRepository.findByUsername(username).orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
         Slot slot = slotRepository.findByUserAndSlotIndex(user, slotIndex).orElseThrow(() -> new RuntimeException("Slot non trouvé"));
 
+        structureRepository.findBySlot(slot).ifPresent(structure -> {
+            Long structureId = structure.getId();
+            Long slotId = slot.getId();
+            structureRepository.delete(structure);
+            messagingTemplate.convertAndSend("/topic/structures", Map.of(
+                    "action", "DESTROYED",
+                    "structureId", structureId,
+                    "slotId", slotId != null ? slotId : -1L
+            ));
+        });
+
         slot.setBuildingType(null);
         slot.setLastBoostAt(null);
         slot.setLastAutoBonusAt(null);
         slot.setParcelPresent(false);
+        slot.setBroken(false);
         slotRepository.save(slot);
         scoreboardService.pushScoreboard();
 
@@ -226,9 +247,49 @@ public class SlotService {
     }
 
     @Transactional
+    public List<Slot> repairSlot(String username, int slotIndex) {
+        Wallet wallet = walletRepository.findByUserUsernameWithLock(username)
+                .orElseThrow(() -> new IllegalArgumentException("Portefeuille non trouvé"));
+        User user = wallet.getUser();
+
+        Slot slot = slotRepository.findByUserAndSlotIndex(user, slotIndex)
+                .orElseThrow(() -> new IllegalArgumentException("Slot non trouvé"));
+
+        if (!slot.isUnlocked() || slot.getBuildingType() == null) {
+            throw new IllegalArgumentException("Aucun bâtiment à réparer sur ce slot");
+        }
+        if (!slot.isBroken()) {
+            throw new IllegalArgumentException("Ce bâtiment n'est pas cassé");
+        }
+
+        UpgradeDefinition config = gameConfigService.getUpgrades().get(slot.getBuildingType().toUpperCase());
+        if (config == null) {
+            throw new IllegalArgumentException("Configuration bâtiment introuvable : " + slot.getBuildingType());
+        }
+
+        long repairCost = Math.max(1L, config.getBasePrice() / 2L);
+        int updated = walletRepository.decrementMoneys(user.getId(), repairCost);
+        if (updated == 0) {
+            throw new IllegalArgumentException("Solde insuffisant pour réparer (Coût : " + repairCost + ")");
+        }
+
+        slot.setBroken(false);
+        slotRepository.save(slot);
+        userStatsService.addMoneySpent(user, repairCost);
+        scoreboardService.pushScoreboard();
+
+        log.info("Utilisateur {} a réparé le slot {} ({}) pour {}", username, slotIndex, slot.getBuildingType(), repairCost);
+        return getSlots(username);
+    }
+
+    @Transactional
     public List<Slot> setParcelState(String username, int slotIndex, boolean present) {
         User user = userRepository.findByUsername(username).orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
         Slot slot = slotRepository.findByUserAndSlotIndex(user, slotIndex).orElseThrow(() -> new RuntimeException("Slot non trouvé"));
+
+        if (slot.isBroken()) {
+            throw new IllegalArgumentException("Ce bâtiment est cassé et ne peut pas produire de colis");
+        }
 
         slot.setParcelPresent(present);
         slotRepository.save(slot);

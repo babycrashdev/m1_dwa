@@ -3,6 +3,7 @@ package com.example.m1dwa.controller;
 
 import com.example.m1dwa.dto.SlotDTO;
 import com.example.m1dwa.model.Slot;
+import com.example.m1dwa.repository.StructureRepository;
 import com.example.m1dwa.service.SlotService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -10,8 +11,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @RestController
@@ -20,6 +23,7 @@ import java.util.stream.Collectors;
 public class MapController {
 
     private final SlotService slotService;
+    private final StructureRepository structureRepository;
 
     @GetMapping
     public ResponseEntity<List<SlotDTO>> getMap(Authentication authentication) {
@@ -67,6 +71,14 @@ public class MapController {
         return ResponseEntity.ok(convertToDTO(slotService.destroyBuilding(authentication.getName(), slotIndex)));
     }
 
+    @PostMapping("/repair")
+    public ResponseEntity<List<SlotDTO>> repairSlot(
+            @RequestBody Map<String, Integer> request,
+            Authentication authentication) {
+        int slotIndex = requireSlotIndex(request);
+        return ResponseEntity.ok(convertToDTO(slotService.repairSlot(authentication.getName(), slotIndex)));
+    }
+
     @PostMapping("/parcel-spawned")
     public ResponseEntity<List<SlotDTO>> parcelSpawned(
             @RequestBody Map<String, Integer> request,
@@ -91,8 +103,16 @@ public class MapController {
     }
 
     private List<SlotDTO> convertToDTO(List<Slot> slots) {
+        Set<Long> deployedSlotIds = slots.isEmpty()
+                ? Collections.emptySet()
+                : structureRepository.findBySlotIn(slots).stream()
+                        .filter(st -> st.getSlot() != null && st.getSlot().getId() != null)
+                        .map(st -> st.getSlot().getId())
+                        .collect(Collectors.toSet());
+
         return slots.stream().map(s -> {
             SlotDTO dto = new SlotDTO();
+            dto.setId(s.getId());
             dto.setSlotIndex(s.getSlotIndex());
             dto.setUnlocked(s.isUnlocked());
             dto.setBuildingType(s.getBuildingType());
@@ -103,6 +123,8 @@ public class MapController {
                 dto.setLastAutoBonusAt(s.getLastAutoBonusAt().toInstant(ZoneOffset.UTC).toEpochMilli());
             }
             dto.setParcelPresent(s.isParcelPresent());
+            dto.setBroken(s.isBroken());
+            dto.setDeployedOnRplace(s.getId() != null && deployedSlotIds.contains(s.getId()));
             return dto;
         }).collect(Collectors.toList());
     }

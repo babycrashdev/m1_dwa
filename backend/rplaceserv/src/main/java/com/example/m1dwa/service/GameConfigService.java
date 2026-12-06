@@ -90,6 +90,9 @@ public class GameConfigService {
         UpgradeDefinition def = new UpgradeDefinition();
         def.setCategory(map.getOrDefault("category", "DEFAULT").toString());
         def.setSprite(map.getOrDefault("sprite", "default.png").toString());
+        def.setSize(parseSafeLong(map.get("size"), 0L).intValue());
+        def.setMaxHp(parseSafeLong(map.get("maxHp"), 0L).intValue());
+        def.setEffectRadius(parseSafeLong(map.get("effectRadius"), 0L).intValue());
         def.setBasePrice(parseSafeLong(map.get("basePrice"), 0L));
         def.setPriceMultiplier(parseSafeDouble(map.get("priceMultiplier"), 1.0));
         def.setBaseIntervalMs(parseSafeLong(map.get("baseIntervalMs"), 0L));

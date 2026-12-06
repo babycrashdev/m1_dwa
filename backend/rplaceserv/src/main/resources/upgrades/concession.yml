@@ -1,6 +1,9 @@
 concession:
   category: BUILDING
   sprite: "centre-commercial.png"
+  size: 5
+  maxHp: 25
+  effectRadius: 7
   basePrice: 5000000
   priceMultiplier: 1.4
   bonusValueBonus: 5000
