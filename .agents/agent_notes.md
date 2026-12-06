@@ -1,7 +1,7 @@
 # Journal Partagé des Agents — `m1_dwa`
 
 Journal chronologique et append-only des découvertes transverses, contraintes techniques, pièges et décisions d'architecture.  
-**Règle** : ne pas supprimer l'historique utile. Respecter systématiquement le gabarit ci-dessous pour toute nouvelle entrée (cf. [`.agents/README.md`](file:///home/damien/Documents/BaByDev/m1_dwa/.agents/README.md)).
+**Règle** : ne pas supprimer l'historique utile. Respecter systématiquement le gabarit ci-dessous pour toute nouvelle entrée (cf. [`.agents/README.md`](https://github.com/babycrashdev/m1_dwa/blob/main/.agents/README.md)).
 
 ```markdown
 ### [YYYY-MM-DD] — Titre court
@@ -61,14 +61,14 @@ Journal chronologique et append-only des découvertes transverses, contraintes t
   4. `src/components/common/Profile.vue:22,35` affiche le solde depuis `scoreboardStore.entries` (`0` tant que non chargé) au lieu de `gameStore.money`.
   5. `src/scripts/auth.ts:95,105-109` préremplit et renvoie `'********'` à `PUT /api/user/profile` (filtré côté back par `UserController.java:42`).
 - **Impact** : Risque de saturation HTTP/BDD en production (`parcel-spawned` + `ScoreboardService` N+1) et comportements incohérents côté joueur.
-- **Références / Action recommandée** : Voir `P1-1` et `P1-4` dans [`.agents/audit_etat_actuel.md`](file:///home/damien/Documents/BaByDev/m1_dwa/.agents/audit_etat_actuel.md).
+- **Références / Action recommandée** : Voir `P1-1` et `P1-4` dans [`.agents/audit_etat_actuel.md`](https://github.com/babycrashdev/m1_dwa/blob/main/.agents/audit_etat_actuel.md).
 
 ### [2026-11-20] — Documentation historique du dépôt fortement obsolète
 - **Date** : 2026-11-20
 - **Agent / Tâche** : Orchestrateur — Audit initial baseline
 - **Constat** : `docs/db_schema.md` ne documente qu'1 table (`users`) sur 8 réelles ; `docs/cad.md` décrit un jeu `50x50` en `JSP` avec mécaniques absentes du code ; `CHANGELOG.md` est figé au `2026-04-20` (183 commits de retard sur `HEAD`) et affirme à tort l'externalisation complète des secrets (`:8`) ; `README.md:46-51` enchaîne deux `cd` invalides ; `CONTRIBUTING.md:9,15-16` cite `Node v18+` (au lieu de `^20.19.0 || >=22.12.0`) et ordonne `docker-compose up` avant `mvn clean package`.
 - **Impact** : Un développeur ou agent suivant la doc historique échoue au démarrage ou travaille sur de fausses hypothèses architecturales.
-- **Références / Action recommandée** : Toujours se référer à [`.agents/project_context.md`](file:///home/damien/Documents/BaByDev/m1_dwa/.agents/project_context.md) et au code source avant de mettre à jour la doc utilisateur (`P2-1`).
+- **Références / Action recommandée** : Toujours se référer à [`.agents/project_context.md`](https://github.com/babycrashdev/m1_dwa/blob/main/.agents/project_context.md) et au code source avant de mettre à jour la doc utilisateur (`P2-1`).
 
 ### [2026-11-29] — Mise en place CI GitHub Actions, gouvernance `.github/` et refonte `CONTRIBUTING.md`
 - **Date** : 2026-11-29
@@ -137,7 +137,7 @@ Journal chronologique et append-only des découvertes transverses, contraintes t
 - **Constat** :
   1. Création de [`frontend/rplace-client/wrangler.jsonc`](file:///d:/Documents/BaByDev/m1/m1_dwa/frontend/rplace-client/wrangler.jsonc) pour **Workers Static Assets** (`assets.directory: "./dist"`, `assets.not_found_handling: "single-page-application"`, domaine custom `rplace.babycrash.fr` via `routes` + `custom_domain: true`). `.wrangler/` ajouté dans `.gitignore` et `frontend/rplace-client/.gitignore`.
   2. Séparation stricte build/deploy dans [`.github/workflows/ci.yml`](file:///d:/Documents/BaByDev/m1/m1_dwa/.github/workflows/ci.yml) : les deux jobs existants `backend` (`Backend (Java 17 / Maven)`) et `frontend` (`Frontend (Node 22 / Vue + Vite)`) restent inchangés pour préserver la protection de branche `main` ; ajout du job `deploy-frontend` (`needs: [backend, frontend]`, `if: github.event_name == 'push' && github.ref == 'refs/heads/main'`) qui rebuilde avec `VITE_API_URL=https://api-rplace.babycrash.fr/` et `VITE_WS_URL=wss://api-rplace.babycrash.fr/ws` puis déploie via `cloudflare/wrangler-action@v3` (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`).
-  3. `backend/.env` local (non commité, ignoré par `.gitignore:23`) mis à jour avec `APP_CORS_ALLOWED_ORIGINS=https://rplace.babycrash.fr,http://localhost:5173` et `DB_URL` pointant vers `185.207.226.14:3306/qliptx_babycras_db` (aucun secret consigné).
+  3. `backend/.env` local (non commité, ignoré par `.gitignore:23`) mis à jour avec `APP_CORS_ALLOWED_ORIGINS=https://rplace.babycrash.fr,http://localhost:5173` et `DB_URL` pointant vers `[REDACTED_PROD_DB_HOST]:3306/[REDACTED_PROD_DB_NAME]` (aucun secret consigné).
   4. `cloudflared` est absent sur le poste local (`Get-Command cloudflared` vide) ; la procédure complète d'installation, création du tunnel `api-rplace.babycrash.fr` -> `http://localhost:8080/` et validation est documentée dans [`docs/DEPLOY_CLOUDFLARE.md`](file:///d:/Documents/BaByDev/m1/m1_dwa/docs/DEPLOY_CLOUDFLARE.md).
 - **Impact** : Le pipeline est prêt pour déployer automatiquement le frontend sur `main` dès que les secrets GitHub Actions seront renseignés. Les tests en ligne de `rplace.babycrash.fr` et du tunnel `api-rplace.babycrash.fr` sont **`EN ATTENTE DNS (babycrash.fr Active sur Cloudflare)`**.
 - **Références / Action recommandée** : Ajouter `CLOUDFLARE_API_TOKEN` et `CLOUDFLARE_ACCOUNT_ID` dans GitHub Secrets, installer et authentifier `cloudflared` puis valider `https://api-rplace.babycrash.fr/actuator/health` et `https://rplace.babycrash.fr` une fois `babycrash.fr` `Active` sur Cloudflare.
@@ -189,7 +189,7 @@ Journal chronologique et append-only des découvertes transverses, contraintes t
 - **Agent / Tâche** : Orchestrateur QA & Validation Locale — Campagne de tests locale sur `feat/palier-2-batiments` (`06a67d0`)
 - **Constat** :
   1. **Builds & Tests automatisés** : `mvn -B verify` avec JDK 17 (`C:\Program Files\Java\jdk-17.0.2`, le JDK `26.0.1` du PATH étant incompatible Lombok `1.18.30`) -> **`Tests run: 44, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`, JAR `target/m1dwa-server-0.2.0.jar`). Frontend (`frontend/rplace-client`) : `npm run type-check && npm run build-only` -> exit `0` (`201` modules transformés, build Vite en `5.45s` ; aucun test unitaire/lint front dans `package.json`).
-  2. **Environnement QA isolé** : `backend/.env` pointant vers la BDD distante (`185.207.226.14:3306/qliptx_babycras_db`) et le conteneur existant `rplaceclicker_serv` (`:8080`, image `backend-server` du `2026-12-01`) étant pré-Palier 1/2, la validation runtime a été exécutée sans les altérer sur un conteneur éphémère `mariadb:11.4` (`127.0.0.1:3307/rplacedb_qa`) + JAR Palier 2 sur `:8081` + vérification Vite dev `:5173` (`HTTP 200`).
+  2. **Environnement QA isolé** : `backend/.env` pointant vers la BDD distante (`[REDACTED_PROD_DB_HOST]:3306/[REDACTED_PROD_DB_NAME]`) et le conteneur existant `rplaceclicker_serv` (`:8080`, image `backend-server` du `2026-12-01`) étant pré-Palier 1/2, la validation runtime a été exécutée sans les altérer sur un conteneur éphémère `mariadb:11.4` (`127.0.0.1:3307/rplacedb_qa`) + JAR Palier 2 sur `:8081` + vérification Vite dev `:5173` (`HTTP 200`).
   3. **Intégration REST / STOMP / MariaDB (`20/20 PASS`)** :
      - **Palier 1** : `GET /api/pixels` (`10 000` pixels, `6` biomes conformes en SQL `PLAINE:1259, FORET:3268, DESERT:2212, GLACE:1689, MONTAGNE:473, MER:1099`), JWT `401`/`200`, rejet `CONNECT` anonyme et `SUBSCRIBE /topic/errors/{autre}` STOMP, refus pinceau `> 1×1` avant Capitale, pose Capitale A `(15,15)`, refus Capitale B à Tchebychev `<= 10` (`(25,15)`), succès à `> 10` (`(26,15)`), refus non-adjacent 4-voisins, succès adjacent, multiplicateurs `MONTAGNE (×2 -> 20)` et `MER (×3 -> 30)`, protection Capitale ennemie (`"Impossible d'écraser une Capitale ennemie"` sur `/topic/errors/{username}`).
      - **Palier 2** : `GET /api/rplace/structures` (`[]`), refus déploiement hors-limites / non possédé / sur Capitale (`400`), déploiement `GARAGE 3×3` `(16,15)` (`200`, broadcast `/topic/structures` `CREATED`, `slot0.deployedOnRplace=true`, ligne SQL `structures`), refus redéploiement et chevauchement (`400`), protection écrasement sous structure active, synergie `GARAGE` (`-15 %` : `10 -> 9`), synergie `ENTREPOT` (`+10 %` sur plafond `sync` : `8500` refusé `400` avant déploiement puis accepté `200` après), siège réel `StructureScheduler` (`60 s` : `3` cases ennemies -> `WS UPDATED hp=9/10` ; puis fixture QA `hp=1` -> tick réel `WS DESTROYED`, `slot.broken=true`, blocages `deploy`/`boost`/`parcel=400`), réparation `POST /api/user/clicker/map/repair` (`200`, `broken=false`, débit `500` = `50 %` de `1000`).
