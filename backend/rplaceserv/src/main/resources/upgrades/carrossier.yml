@@ -1,6 +1,9 @@
 carrossier:
   category: BUILDING
   sprite: "carrossier.png"
+  size: 3
+  maxHp: 15
+  effectRadius: 0
   basePrice: 150000
   priceMultiplier: 1.35
   bonusValueBonus: 120

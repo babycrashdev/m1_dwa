@@ -1,12 +1,12 @@
 package com.example.m1dwa.service;
 
 import com.example.m1dwa.dto.PixelDTO;
+import com.example.m1dwa.model.Biome;
 import com.example.m1dwa.model.Pixel;
 import com.example.m1dwa.repository.PixelRepository;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -25,8 +25,8 @@ public class DatabaseInitService {
     @PostConstruct
     public void init() {
         int gridSize = gameConfigService.getRplaceConfig().getGridSize();
-        log.info("Vérification de la grille (taille cible: {}x{})", gridSize, gridSize);
-
+        long biomeSeed = gameConfigService.getRplaceConfig().getBiomeSeed();
+        log.info("Vérification de la grille (taille cible: {}x{}, biomeSeed={})", gridSize, gridSize, biomeSeed);
 
         List<PixelDTO> existing = pixelRepository.findAllSimplified(gridSize);
         Set<String> coords = existing.stream()
@@ -39,7 +39,8 @@ public class DatabaseInitService {
         for (int x = 0; x < gridSize; x++) {
             for (int y = 0; y < gridSize; y++) {
                 if (!coords.contains(x + "," + y)) {
-                    toAdd.add(new Pixel(x, y, "#FFFFFF"));
+                    Biome biome = BiomeGenerator.generateBiome(x, y, gridSize, biomeSeed);
+                    toAdd.add(new Pixel(x, y, "#FFFFFF", biome));
                 }
 
                 // Sauvegarde par tranches de 1000 pixels pour la mémoire
@@ -64,5 +65,3 @@ public class DatabaseInitService {
         }
     }
 }
-
-

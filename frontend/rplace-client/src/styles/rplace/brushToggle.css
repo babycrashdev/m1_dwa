@@ -38,6 +38,13 @@
   transform: scale(0.95);
 }
 
+.brush-toggle-btn.disabled,
+.brush-toggle-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+}
+
 .pixel-grid-icon {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

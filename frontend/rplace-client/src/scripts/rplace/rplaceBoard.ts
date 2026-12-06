@@ -2,23 +2,45 @@
 ici il y a eu tellement de modif lors des debbugages et des merges que je sais plus quoi a etait fait a l'ia 
 et quoi a etait fait par moi */
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue';
-import { useRPlaceStore } from '../../stores/rplace';
+import { useRPlaceStore, type PixelData } from '../../stores/rplace';
 import { useAuthStore } from '../../stores/auth';
 import { useBrushPanelStore } from '../../stores/rplace/brushPanel';
 import { usePipetteStore } from '../../stores/rplace/pipette';
+import { useStructuresStore } from '../../stores/rplace/structures';
+import { useUpgradeStore } from '../../stores/clicker/upgradeStore';
+import { getBuildingSpriteUrl } from '../clicker/buildingSprites';
+import { getBiomeColor } from './biomes';
 
 export function useRPlaceBoard() {
   const store = useRPlaceStore();
   const authStore = useAuthStore();
   const brushStore = useBrushPanelStore();
   const pipetteStore = usePipetteStore();
+  const structuresStore = useStructuresStore();
+  const upgradeStore = useUpgradeStore();
   const canvasRef = ref<HTMLCanvasElement | null>(null);
   let ctx: CanvasRenderingContext2D | null = null;
   let animationFrame: number;
 
-
   const offscreenCanvas = document.createElement('canvas');
   let offscreenCtx: CanvasRenderingContext2D | null = null;
+
+  const spriteImageCache = new Map<string, HTMLImageElement>();
+
+  const getStructureSpriteImage = (buildingType: string): HTMLImageElement | null => {
+    const key = buildingType.toUpperCase();
+    const spriteName = upgradeStore.config?.upgrades[key]?.sprite;
+    const url = getBuildingSpriteUrl(spriteName);
+    if (!url) return null;
+
+    let img = spriteImageCache.get(url);
+    if (!img) {
+      img = new Image();
+      img.src = url;
+      spriteImageCache.set(url, img);
+    }
+    return img.complete && img.naturalWidth > 0 ? img : null;
+  };
 
   const setupBuffer = () => {
     offscreenCanvas.width = store.gridSize;
@@ -26,50 +48,54 @@ export function useRPlaceBoard() {
     offscreenCtx = offscreenCanvas.getContext('2d', { alpha: false });
   };
 
+  const getPixelRenderColor = (pixel?: PixelData): string => {
+    if (pixel?.ownerName) {
+      return pixel.color || '#FFFFFF';
+    }
+    return getBiomeColor(pixel?.biome);
+  };
+
   const updateBuffer = () => {
     if (!offscreenCtx) return;
-    offscreenCtx.fillStyle = '#ffffff';
+    offscreenCtx.fillStyle = getBiomeColor('PLAINE');
     offscreenCtx.fillRect(0, 0, store.gridSize, store.gridSize);
 
     for (let i = 0; i < store.pixels.length; i++) {
       const x = i % store.gridSize;
       const y = Math.floor(i / store.gridSize);
       const pixel = store.pixels[i];
-      if (pixel && pixel.color && pixel.color !== '#ffffff') {
-        offscreenCtx.fillStyle = pixel.color;
+      if (pixel) {
+        offscreenCtx.fillStyle = getPixelRenderColor(pixel);
         offscreenCtx.fillRect(x, y, 1, 1);
       }
     }
   };
 
-  const updatePixelOnBuffer = (x: number, y: number, color: string) => {
-    if (!offscreenCtx || !color) return;
-    offscreenCtx.fillStyle = color;
-    offscreenCtx.fillRect(x, y, 1, 1);
+  const updatePixelOnBuffer = (pixel: PixelData) => {
+    if (!offscreenCtx) return;
+    offscreenCtx.fillStyle = getPixelRenderColor(pixel);
+    offscreenCtx.fillRect(pixel.x, pixel.y, 1, 1);
   };
 
   watch(() => store.isInitialLoaded, (loaded) => {
     if (loaded) updateBuffer();
   });
 
-
-  store.$onAction(({ name, args, after }) => {
-    if (name === 'placePixel') {
+  const unsubscribeOnAction = store.$onAction(({ name, args, after }) => {
+    if (name === 'updatePixelFromWS') {
       after(() => {
-        const [x, y] = args as [number, number];
-        updatePixelOnBuffer(x, y, store.selectedColor);
-      });
-    } else if (name === 'updatePixelFromWS') {
-      after(() => {
-        const [data] = args as [any];
+        const [data] = args as [PixelData | PixelData[]];
         if (Array.isArray(data)) {
-          data.forEach((p: any) => updatePixelOnBuffer(p.x, p.y, p.color));
-        } else {
-          updatePixelOnBuffer(data.x, data.y, data.color);
+          data.forEach((p) => updatePixelOnBuffer(p));
+        } else if (data) {
+          updatePixelOnBuffer(data);
         }
       });
     }
   });
+
+  let isUnmounted = false;
+  let mountedCanvas: HTMLCanvasElement | null = null;
 
   const camera = {
     x: 0,
@@ -82,7 +108,6 @@ export function useRPlaceBoard() {
   };
 
   const overviewImage = new Image();
-  //overviewImage.src = '/local/FondTemp2.png';
   let isImageLoaded = false;
   overviewImage.onload = () => { isImageLoaded = true; };
 
@@ -99,76 +124,257 @@ export function useRPlaceBoard() {
     });
   };
 
+  const drawCapitalMarker = (context: CanvasRenderingContext2D, x: number, y: number) => {
+    context.save();
+    context.strokeStyle = '#FFD700';
+    context.lineWidth = Math.max(0.08, 1.4 / camera.scale);
+    context.strokeRect(x + 0.06, y + 0.06, 0.88, 0.88);
+
+    // Petite étoile dorée centrée sur la case
+    const cx = x + 0.5;
+    const cy = y + 0.5;
+    const outerR = 0.28;
+    const innerR = 0.12;
+    context.fillStyle = '#FFD700';
+    context.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const angle = (Math.PI / 5) * i - Math.PI / 2;
+      const px = cx + Math.cos(angle) * r;
+      const py = cy + Math.sin(angle) * r;
+      if (i === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
+    }
+    context.closePath();
+    context.fill();
+    context.restore();
+  };
+
   // Réalisé et débuggé grâce à l'IA
   const draw = () => {
     if (!ctx || !canvasRef.value) return;
 
     const dpr = window.devicePixelRatio || 1;
     const rect = canvasRef.value.getBoundingClientRect();
+    const gridSize = store.gridSize;
+    const currentUsername = authStore.user?.username;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, canvasRef.value.width / dpr, canvasRef.value.height / dpr);
 
     ctx.translate(Math.round(rect.width / 2 + camera.x), Math.round(rect.height / 2 + camera.y));
     ctx.scale(camera.scale, camera.scale);
-    ctx.translate(-store.gridSize / 2, -store.gridSize / 2);
+    ctx.translate(-gridSize / 2, -gridSize / 2);
 
-    const copyWidth = store.gridSize;
+    const copyWidth = gridSize;
     const viewWidth = rect.width / camera.scale;
+    const viewHeight = rect.height / camera.scale;
     const startCopy = Math.floor((-camera.x / camera.scale - viewWidth / 2) / copyWidth);
     const endCopy = Math.ceil((-camera.x / camera.scale + viewWidth / 2) / copyWidth);
 
+    const worldLeft = -camera.x / camera.scale - viewWidth / 2 + gridSize / 2;
+    const worldRight = -camera.x / camera.scale + viewWidth / 2 + gridSize / 2;
+    const worldTop = -camera.y / camera.scale - viewHeight / 2 + gridSize / 2;
+    const worldBottom = -camera.y / camera.scale + viewHeight / 2 + gridSize / 2;
+
+    const visMinY = Math.max(0, Math.floor(worldTop));
+    const visMaxY = Math.min(gridSize - 1, Math.ceil(worldBottom));
+
     for (let i = startCopy; i <= endCopy; i++) {
-      const offsetX = i * store.gridSize;
+      const offsetX = i * gridSize;
 
       if (camera.scale < 5 && isImageLoaded) {
         ctx.imageSmoothingEnabled = true;
       } else {
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(offscreenCanvas, offsetX, 0, store.gridSize + 0.15, store.gridSize);
+        // Couches 1 & 2 : Fond Biomes (neutre) + Couleur Joueur (possédé)
+        ctx.drawImage(offscreenCanvas, offsetX, 0, gridSize, gridSize);
 
-        if (store.hoveredPixel.x !== -1 && authStore.isAuthenticated && store.cooldownSeconds === 0) {
+        const visMinX = Math.max(0, Math.floor(worldLeft - offsetX));
+        const visMaxX = Math.min(gridSize - 1, Math.ceil(worldRight - offsetX));
+
+        // Couche 3 : Frontières en pointillés (si taille d'une case >= 4 px)
+        if (camera.scale >= 4 && visMinX <= visMaxX && visMinY <= visMaxY) {
           ctx.save();
           ctx.translate(offsetX, 0);
-          ctx.fillStyle = store.selectedColor;
-          ctx.globalAlpha = 0.5;
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.lineWidth = Math.max(0.08, 1.5 / camera.scale);
+          ctx.setLineDash([0.25, 0.2]);
+          ctx.beginPath();
 
-          if (brushStore.isBrushActive) {
-            const offset = Math.floor(brushStore.brushSize / 2);
-            const cx = store.hoveredPixel.x;
-            const cy = Math.max(offset, Math.min(store.hoveredPixel.y, store.gridSize - 1 - offset));
+          const borderMinX = Math.max(0, visMinX - 1);
+          const borderMinY = Math.max(0, visMinY - 1);
 
-            const radiusSq = Math.pow((brushStore.brushSize - 0.5) / 2, 2);
+          for (let y = borderMinY; y <= visMaxY; y++) {
+            const rowOffset = y * gridSize;
+            for (let x = borderMinX; x <= visMaxX; x++) {
+              const pixel = store.pixels[rowOffset + x];
+              const owner = pixel?.ownerName;
 
-            ctx.save();
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 0.1;
-            for (let dy = -offset; dy <= offset; dy++) {
-              for (let dx = -offset; dx <= offset; dx++) {
-                if (brushStore.brushShape === 'circle') {
-                  const distSq = dx * dx + dy * dy;
-                  if (distSq > radiusSq) continue;
+              if (x === 0 && owner) {
+                ctx.moveTo(0, y);
+                ctx.lineTo(0, y + 1);
+              }
+
+              if (x + 1 < gridSize) {
+                const rightOwner = store.pixels[rowOffset + x + 1]?.ownerName;
+                if ((owner || rightOwner) && owner !== rightOwner) {
+                  ctx.moveTo(x + 1, y);
+                  ctx.lineTo(x + 1, y + 1);
                 }
+              } else if (owner) {
+                ctx.moveTo(gridSize, y);
+                ctx.lineTo(gridSize, y + 1);
+              }
 
-                const nx = ((cx + dx) % store.gridSize + store.gridSize) % store.gridSize;
-                const ny = cy + dy;
-                ctx.fillRect(nx + 0.1, ny + 0.1, 0.8, 0.8);
-                ctx.strokeRect(nx, ny, 1, 1);
+              if (y === 0 && owner) {
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x + 1, 0);
+              }
+
+              if (y + 1 < gridSize) {
+                const bottomOwner = store.pixels[(y + 1) * gridSize + x]?.ownerName;
+                if ((owner || bottomOwner) && owner !== bottomOwner) {
+                  ctx.moveTo(x, y + 1);
+                  ctx.lineTo(x + 1, y + 1);
+                }
+              } else if (owner) {
+                ctx.moveTo(x, gridSize);
+                ctx.lineTo(x + 1, gridSize);
               }
             }
-            ctx.restore();
-          } else {
-            ctx.save();
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 0.1;
-            ctx.fillRect(store.hoveredPixel.x + 0.1, store.hoveredPixel.y + 0.1, 0.8, 0.8);
-            ctx.strokeRect(store.hoveredPixel.x, store.hoveredPixel.y, 1, 1);
-            ctx.restore();
+          }
+
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+
+        // Couche 4 : Marqueur Capitale
+        if (visMinX <= visMaxX && visMinY <= visMaxY) {
+          ctx.save();
+          ctx.translate(offsetX, 0);
+          for (let y = visMinY; y <= visMaxY; y++) {
+            const rowOffset = y * gridSize;
+            for (let x = visMinX; x <= visMaxX; x++) {
+              const pixel = store.pixels[rowOffset + x];
+              if (pixel?.isCapital) {
+                drawCapitalMarker(ctx, x, y);
+              }
+            }
           }
           ctx.restore();
         }
-      }
 
+        // Couche 5 : Structures déployées (S×S sprite + bordure propriétaire + barre de PV)
+        if (structuresStore.structures.length > 0 && visMinX <= visMaxX && visMinY <= visMaxY) {
+          ctx.save();
+          ctx.translate(offsetX, 0);
+          for (const s of structuresStore.structures) {
+            if (s.x + s.size <= visMinX || s.x > visMaxX || s.y + s.size <= visMinY || s.y > visMaxY) {
+              continue;
+            }
+            const isMine = currentUsername && s.ownerName === currentUsername;
+            ctx.fillStyle = isMine ? 'rgba(34, 197, 94, 0.18)' : 'rgba(239, 68, 68, 0.18)';
+            ctx.fillRect(s.x, s.y, s.size, s.size);
+
+            const spriteImg = getStructureSpriteImage(s.buildingType);
+            if (spriteImg) {
+              ctx.imageSmoothingEnabled = true;
+              ctx.drawImage(spriteImg, s.x + 0.1, s.y + 0.1, s.size - 0.2, s.size - 0.2);
+              ctx.imageSmoothingEnabled = false;
+            }
+
+            ctx.strokeStyle = isMine ? '#22c55e' : '#ef4444';
+            ctx.lineWidth = Math.max(0.1, 2 / camera.scale);
+            ctx.strokeRect(s.x + 0.05, s.y + 0.05, s.size - 0.1, s.size - 0.1);
+
+            const isHovered =
+              store.hoveredPixel.x >= s.x &&
+              store.hoveredPixel.x < s.x + s.size &&
+              store.hoveredPixel.y >= s.y &&
+              store.hoveredPixel.y < s.y + s.size;
+
+            if (s.hp < s.maxHp || isHovered) {
+              const barY = Math.max(0, s.y - 0.35);
+              const barH = 0.25;
+              const ratio = Math.max(0, Math.min(1, s.hp / Math.max(1, s.maxHp)));
+              ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+              ctx.fillRect(s.x, barY, s.size, barH);
+              ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#f59e0b' : '#ef4444';
+              ctx.fillRect(s.x + 0.04, barY + 0.04, (s.size - 0.08) * ratio, barH - 0.08);
+            }
+          }
+          ctx.restore();
+        }
+
+        // Prévisualisation au survol (mode Déploiement bâtiment OU placement pixel/pinceau)
+        if (store.hoveredPixel.x !== -1 && authStore.isAuthenticated) {
+          if (structuresStore.deployMode?.active) {
+            const size = structuresStore.deployMode.size;
+            const half = Math.floor(size / 2);
+            const deployX = store.hoveredPixel.x - half;
+            const deployY = store.hoveredPixel.y - half;
+            const check = structuresStore.canDeployAt(deployX, deployY, size);
+
+            ctx.save();
+            ctx.translate(offsetX, 0);
+            ctx.fillStyle = check.valid ? 'rgba(34, 197, 94, 0.35)' : 'rgba(239, 68, 68, 0.35)';
+            ctx.strokeStyle = check.valid ? '#22c55e' : '#ef4444';
+            ctx.lineWidth = Math.max(0.12, 2.2 / camera.scale);
+            ctx.fillRect(deployX, deployY, size, size);
+            ctx.strokeRect(deployX, deployY, size, size);
+
+            const previewSprite = getStructureSpriteImage(structuresStore.deployMode.buildingType);
+            if (previewSprite) {
+              ctx.globalAlpha = 0.75;
+              ctx.imageSmoothingEnabled = true;
+              ctx.drawImage(previewSprite, deployX + 0.1, deployY + 0.1, size - 0.2, size - 0.2);
+              ctx.imageSmoothingEnabled = false;
+            }
+            ctx.restore();
+          } else if (store.cooldownMs === 0) {
+            ctx.save();
+            ctx.translate(offsetX, 0);
+            ctx.fillStyle = store.selectedColor;
+            ctx.globalAlpha = 0.5;
+
+            if (brushStore.isBrushActive && store.hasCapital) {
+              const offset = Math.floor(brushStore.brushSize / 2);
+              const cx = store.hoveredPixel.x;
+              const cy = Math.max(offset, Math.min(store.hoveredPixel.y, gridSize - 1 - offset));
+
+              const radiusSq = Math.pow((brushStore.brushSize - 0.5) / 2, 2);
+
+              ctx.save();
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 0.1;
+              for (let dy = -offset; dy <= offset; dy++) {
+                for (let dx = -offset; dx <= offset; dx++) {
+                  if (brushStore.brushShape === 'circle') {
+                    const distSq = dx * dx + dy * dy;
+                    if (distSq > radiusSq) continue;
+                  }
+
+                  const nx = ((cx + dx) % gridSize + gridSize) % gridSize;
+                  const ny = cy + dy;
+                  ctx.fillRect(nx + 0.1, ny + 0.1, 0.8, 0.8);
+                  ctx.strokeRect(nx, ny, 1, 1);
+                }
+              }
+              ctx.restore();
+            } else {
+              ctx.save();
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 0.1;
+              ctx.fillRect(store.hoveredPixel.x + 0.1, store.hoveredPixel.y + 0.1, 0.8, 0.8);
+              ctx.strokeRect(store.hoveredPixel.x, store.hoveredPixel.y, 1, 1);
+              ctx.restore();
+            }
+            ctx.restore();
+          }
+        }
+      }
     }
 
     animationFrame = requestAnimationFrame(draw);
@@ -233,9 +439,19 @@ export function useRPlaceBoard() {
 
   // Réalisé et débuggé grâce à l'IA
   const handleMouseUp = (e: MouseEvent) => {
-    //if (camera.isDragging && !camera.dragMoved && camera.scale >= 5) {
     if (camera.isDragging && !camera.dragMoved) {
       const { x, y } = screenToGrid(e.clientX, e.clientY);
+      if (y < 0 || y >= store.gridSize) {
+        camera.isDragging = false;
+        return;
+      }
+
+      if (structuresStore.deployMode?.active) {
+        const half = Math.floor(structuresStore.deployMode.size / 2);
+        structuresStore.confirmDeploy(x - half, y - half);
+        camera.isDragging = false;
+        return;
+      }
 
       if (pipetteStore.isActive) {
         const index = y * store.gridSize + x;
@@ -247,7 +463,7 @@ export function useRPlaceBoard() {
 
       if (authStore.isAuthenticated) {
         try {
-          if (brushStore.isBrushActive) {
+          if (brushStore.isBrushActive && store.hasCapital) {
             const offset = Math.floor(brushStore.brushSize / 2);
             const cx = x;
             const cy = Math.max(offset, Math.min(y, store.gridSize - 1 - offset));
@@ -313,25 +529,27 @@ export function useRPlaceBoard() {
   onMounted(async () => {
     if (canvasRef.value) {
       await store.fetchConfig();
+      if (isUnmounted || !canvasRef.value) return;
 
       setupBuffer();
 
-      ctx = canvasRef.value.getContext('2d', { alpha: false });
+      const canvas = canvasRef.value;
+      mountedCanvas = canvas;
+      ctx = canvas.getContext('2d', { alpha: false });
       if (ctx) {
         ctx.imageSmoothingEnabled = false;
       }
 
       handleResize();
       window.addEventListener('resize', handleResize);
-      canvasRef.value.addEventListener('mousedown', handleMouseDown);
+      canvas.addEventListener('mousedown', handleMouseDown);
       window.addEventListener('mousemove', handleMouseMove);
       window.addEventListener('mouseup', handleMouseUp);
-      canvasRef.value.addEventListener('wheel', handleWheel, { passive: false });
+      canvas.addEventListener('wheel', handleWheel, { passive: false });
 
       await store.fetchInitialBoard();
+      if (isUnmounted) return;
 
-
-      //store.generateTestGrid();
       updateBuffer();
 
       draw();
@@ -339,9 +557,16 @@ export function useRPlaceBoard() {
   });
 
   onUnmounted(() => {
+    isUnmounted = true;
+    unsubscribeOnAction();
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('mousemove', handleMouseMove);
     window.removeEventListener('mouseup', handleMouseUp);
+    if (mountedCanvas) {
+      mountedCanvas.removeEventListener('mousedown', handleMouseDown);
+      mountedCanvas.removeEventListener('wheel', handleWheel);
+      mountedCanvas = null;
+    }
     cancelAnimationFrame(animationFrame);
   });
 

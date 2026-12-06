@@ -8,12 +8,15 @@ import { useGameStore } from './game';
 import { API_URL } from '../../config/env';
 
 export interface SlotDTO {
+    id?: number;
     slotIndex: number;
     unlocked: boolean;
     buildingType: string | null;
     lastBoostAt: number | null;
     lastAutoBonusAt: number | null;
     parcelPresent: boolean;
+    broken?: boolean;
+    deployedOnRplace?: boolean;
 }
 
 export const useMapStore = defineStore('map', () => {
@@ -132,6 +135,20 @@ export const useMapStore = defineStore('map', () => {
         }
     }
 
+    async function repairSlot(slotIndex: number) {
+        if (!authStore.token) return;
+        try {
+            const response = await axios.post(`${API_URL}/api/user/clicker/map/repair`, { slotIndex }, {
+                headers: { Authorization: `Bearer ${authStore.token}` }
+            });
+            slots.value = response.data;
+            const upgradeStore = useUpgradeStore();
+            await upgradeStore.fetchState();
+        } catch (error) {
+            console.error("Erreur réparation slot", error);
+        }
+    }
+
     async function spawnParcel(slotIndex: number) {
         if (!authStore.token) return;
         try {
@@ -168,6 +185,7 @@ export const useMapStore = defineStore('map', () => {
         activateAllBoosts,
         activateBoostsByType,
         destroyBuilding,
+        repairSlot,
         spawnParcel,
         collectParcel
     };

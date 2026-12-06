@@ -3,6 +3,8 @@ import { ref, computed } from 'vue';
 import { useMapStore } from '../../stores/clicker/mapStore';
 import { useUpgradeStore } from '../../stores/clicker/upgradeStore';
 import { useGameStore } from '../../stores/clicker/game';
+import { useAppStore } from '../../stores/app';
+import { useStructuresStore } from '../../stores/rplace/structures';
 import { formatNumber } from '../common/formatNumber';
 import { formatTime } from '../common/formatTime';
 import { getBuildingSpriteUrl } from './buildingSprites';
@@ -11,6 +13,8 @@ export function useMapSlot(slotIndex: number) {
     const mapStore = useMapStore();
     const upgradeStore = useUpgradeStore();
     const gameStore = useGameStore();
+    const appStore = useAppStore();
+    const structuresStore = useStructuresStore();
 
     const showPicker = ref(false);
     const showMenu = ref(false);
@@ -23,8 +27,30 @@ export function useMapSlot(slotIndex: number) {
 
     const slotData = computed(() => mapStore.slots.find(s => s.slotIndex === slotIndex));
 
+    const isBroken = computed(() => Boolean(slotData.value?.broken));
+
+    const deployedStructure = computed(() => {
+        if (!slotData.value?.id) return undefined;
+        return structuresStore.getStructureBySlotId(slotData.value.id);
+    });
+
+    const isDeployed = computed(() => Boolean(slotData.value?.deployedOnRplace || deployedStructure.value));
+
+    const buildingSize = computed(() => {
+        const type = slotData.value?.buildingType?.toUpperCase();
+        if (!type) return 3;
+        return upgradeStore.config?.upgrades[type]?.size || 3;
+    });
+
+    const repairCost = computed(() => {
+        const type = slotData.value?.buildingType?.toUpperCase();
+        if (!type) return 0;
+        const basePrice = upgradeStore.config?.upgrades[type]?.basePrice || 0;
+        return Math.max(1, Math.floor(basePrice / 2));
+    });
+
     const isBoosting = computed(() => {
-        if (!slotData.value) return false;
+        if (!slotData.value || isBroken.value) return false;
         return upgradeStore.isSlotBoostActive(slotData.value);
     });
 
@@ -34,7 +60,7 @@ export function useMapSlot(slotIndex: number) {
     });
 
     const progressPercent = computed(() => {
-        if (!slotData.value || !slotData.value.buildingType) return 0;
+        if (!slotData.value || !slotData.value.buildingType || isBroken.value) return 0;
         
         if (isBoosting.value) {
             const upg = upgradeStore.config?.upgrades[slotData.value.buildingType];
@@ -70,14 +96,13 @@ export function useMapSlot(slotIndex: number) {
         }
     }
 
-
     async function placeBuilding(type: string) {
         await mapStore.placeBuilding(slotIndex, type);
         showPicker.value = false;
     }
 
     async function boost() {
-        if (isBoosting.value || cooldown.value > 0) return;
+        if (isBroken.value || isBoosting.value || cooldown.value > 0) return;
         await mapStore.activateSlotBoost(slotIndex);
         showMenu.value = false;
     }
@@ -85,6 +110,19 @@ export function useMapSlot(slotIndex: number) {
     function destroy() {
         mapStore.destroyBuilding(slotIndex);
         showMenu.value = false;
+    }
+
+    async function repair() {
+        if (!isBroken.value) return;
+        await mapStore.repairSlot(slotIndex);
+        showMenu.value = false;
+    }
+
+    function deployOnRplace() {
+        if (!slotData.value?.buildingType || isBroken.value || isDeployed.value) return;
+        structuresStore.startDeployMode(slotIndex, slotData.value.buildingType, buildingSize.value);
+        showMenu.value = false;
+        appStore.currentView = 'grid';
     }
 
     function getIcon(type: string) {
@@ -114,6 +152,11 @@ export function useMapSlot(slotIndex: number) {
         handleMouseEnter,
         handleMouseLeave,
         slotData,
+        isBroken,
+        isDeployed,
+        deployedStructure,
+        buildingSize,
+        repairCost,
         isBoosting,
         cooldown,
         progressPercent,
@@ -122,6 +165,8 @@ export function useMapSlot(slotIndex: number) {
         placeBuilding,
         boost,
         destroy,
+        repair,
+        deployOnRplace,
         formatNumber,
         formatTime,
         getIcon,

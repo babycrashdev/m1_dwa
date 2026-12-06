@@ -10,6 +10,7 @@ import com.example.m1dwa.model.Wallet;
 import com.example.m1dwa.repository.BrushRepository;
 import com.example.m1dwa.repository.ColorRepository;
 import com.example.m1dwa.repository.PixelRepository;
+import com.example.m1dwa.repository.StructureRepository;
 import com.example.m1dwa.repository.UserRepository;
 import com.example.m1dwa.repository.WalletRepository;
 import com.example.m1dwa.service.GameConfigService;
@@ -41,6 +42,7 @@ class PixelSecurityTest {
     @Mock private WalletRepository walletRepository;
     @Mock private ColorRepository colorRepository;
     @Mock private BrushRepository brushRepository;
+    @Mock private StructureRepository structureRepository;
     @Mock private GameConfigService gameConfigService;
     @Mock private ScoreboardService scoreboardService;
     @Mock private UserStatsService userStatsService;
