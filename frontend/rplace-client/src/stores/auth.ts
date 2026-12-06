@@ -5,6 +5,7 @@ import { useGameStore } from './clicker/game';
 import { useUpgradeStore } from './clicker/upgradeStore';
 import { useRPlaceStore } from './rplace';
 import { useStructuresStore } from './rplace/structures';
+import { useTeamStore } from './team';
 
 function parseStoredUser() {
     const raw = localStorage.getItem('user');
@@ -44,6 +45,7 @@ export const useAuthStore = defineStore('auth', () => {
         useUpgradeStore().reset();
         useStructuresStore().reset();
         useRPlaceStore().reset();
+        useTeamStore().reset();
         useRPlaceStore().disconnectWebSocket();
     }
 

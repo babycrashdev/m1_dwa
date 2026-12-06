@@ -9,6 +9,7 @@ import { useServerStore } from './common/serverStore';
 import { useScoreboardStore } from './rplace/scoreboard';
 import { useStatsStore } from './stats';
 import { useStructuresStore } from './rplace/structures';
+import { useChatStore } from './chat';
 import { API_URL, WS_URL } from '../config/env';
 import { getEffectivePixelPrice, type BiomeType } from '../scripts/rplace/biomes';
  
@@ -199,6 +200,9 @@ export const useRPlaceStore = defineStore('rplace', {
               console.error('[Structures] Erreur parsing event WS', e);
             }
           });
+
+          const chatStore = useChatStore();
+          chatStore.subscribeToChat();
         },
         onStompError: (frame) => {
           console.error('[ServerSecurity] Erreur STOMP', frame);
@@ -211,6 +215,7 @@ export const useRPlaceStore = defineStore('rplace', {
           }
         },
         onWebSocketClose: () => {
+          useChatStore().unsubscribeFromChat();
           if (!isIntentionalDisconnect && serverStore.isOnline) {
             console.warn('[ServerSecurity] WebSocket fermé');
             serverStore.reportFailure();
@@ -223,6 +228,7 @@ export const useRPlaceStore = defineStore('rplace', {
 
     disconnectWebSocket() {
       isIntentionalDisconnect = true;
+      useChatStore().resetSession();
       if (this.stompClient) {
         this.stompClient.deactivate();
         this.stompClient = null;

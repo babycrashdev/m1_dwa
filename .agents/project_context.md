@@ -1,6 +1,6 @@
 # Contexte Technique de Référence — `m1_dwa` (*RplaceClicker*)
 
-> **Dernière mise à jour** : `2026-12-06` (**Palier 2** implémenté sur `feat/palier-2-batiments` depuis `feat/palier-1-territoires` : bâtiments `3×3`/`5×5`/`7×7` déployables sur `r/place`, siège/régénération/auto-expansion `StructureScheduler`, synergies Clicker <-> `r/place`, réparation `50 %`, canal WS `/topic/structures`, `44` tests backend).
+> **Dernière mise à jour** : `2026-12-06` (**Paliers 1 & 2 + Équipes/Chat** fusionnés sur `feat/palier-2-batiments` avec `origin/main` : biomes déterministes, Capitales, contiguïté 4-voisins, structures `3×3`/`5×5`/`7×7` & siège, synergies Clicker, Équipes `/api/teams/**` et Chat global STOMP `/app/chat` / `/topic/chat`).
 
 ---
 
@@ -41,7 +41,7 @@
 | Web & Sécurité | `spring-boot-starter-web`, `spring-boot-starter-security` (`6.2.2`), `spring-boot-starter-websocket` (STOMP) | `pom.xml:24-27,33-36,47-50` |
 | JWT | `io.jsonwebtoken:jjwt-{api,impl,jackson}:0.12.5` | `pom.xml:51-67` |
 | Outils & Config | `org.projectlombok:lombok` (`1.18.30`, `optional=true`), `SnakeYAML 2.2`, `Jackson 2.15.4`, `Logback 1.4.14` | `pom.xml:42-46,72-96`, `mvn dependency:tree` |
-| Test | `spring-boot-starter-test` (`JUnit 5.10.2`, `Mockito 5.7.0`, `AssertJ 3.24.2`) — **8 classes / 56 tests** (`AuthSecurityTest`, `BiomeGeneratorTest`, `ClickerAntiCheatTest`, `PixelSecurityTest`, `StructureSchedulerAndSynergyTest`, `StructureServiceTest`, `TerritoryRulesTest`, `WebSocketSecurityTest`) | `pom.xml:37-41`, `src/test/java/com/example/m1dwa/` |
+| Test | `spring-boot-starter-test` (`JUnit 5.10.2`, `Mockito 5.7.0`, `AssertJ 3.24.2`) — **12 classes / 98 tests** (`AuthSecurityTest`, `BiomeGeneratorTest`, `ChatServiceTest`, `ChatWSControllerTest`, `ClickerAntiCheatTest`, `PixelSecurityTest`, `StructureSchedulerAndSynergyTest`, `StructureServiceTest`, `TeamControllerAndSecurityTest`, `TeamServiceTest`, `TerritoryRulesTest`, `WebSocketSecurityTest`) | `pom.xml:37-41`, `src/test/java/com/example/m1dwa/` |
 | Actuator | `spring-boot-starter-actuator` (`GET /actuator/health` public, `show-details=never`) | `pom.xml`, `application.properties`, `SecurityConfig.java` |
 | Absents notables | `spring-boot-starter-validation`, Flyway/Liquibase, H2, OpenAPI/Swagger | `pom.xml` |
 
@@ -80,11 +80,11 @@ Application web hybride combinant :
 - **19 fichiers de ressources** (`src/main/resources/`) : `application.properties`, `config.yml`, `tips.yml`, `logback-spring.xml`, et `upgrades/*.yml` (15 fichiers : `affaires`, `carrossier`, `concession`, `deliverer`, `drone`, `entrepot`, `expedition`, `factory`, `garage`, `hyperloop`, `robot`, `teleporter`, `truck`, `worker`, `zeppelin`).
 - **Sécurité** (`SecurityConfig.java:30-80`) : Spring Security stateless + `BCryptPasswordEncoder` + `JwtAuthenticationFilter` (`Authorization: Bearer <token>`) ; rôle unique `"ROLE_USER"` (`CustomUserDetailsService.java:28`).
 
-### 3.3 Modèle de données réel (9 tables `@Entity` vs 1 seule documentée dans `docs/db_schema.md`)
+### 3.3 Modèle de données réel (11 tables `@Entity` vs 1 seule documentée dans `docs/db_schema.md`)
 
 | Table | Entité (`model/`) | Colonnes clés & relations | Référence |
 |---|---|---|---|
-| `users` | `User` | `id` (PK), `username` (UK), `password`, `age`, `country`, `lastPixelPlacedAt`, `lastClickerSyncAt` ; `@OneToOne` `wallet`, `userStats` | `User.java:13-55` |
+| `users` | `User` | `id` (PK), `username` (UK), `password`, `age`, `country`, `lastPixelPlacedAt`, `lastClickerSyncAt`, `team_id` (FK -> `teams.id`), `teamJoinedAt` ; `@OneToOne` `wallet`, `userStats` ; `@ManyToOne` `team` | `User.java` |
 | `wallets` | `Wallet` | `id` (PK), `user_id` (FK), `moneys`, `pixelRecordSeconds` | `Wallet.java:9-33` |
 | `user_stats` | `UserStats` | `id` (PK), `user_id` (FK), 8 compteurs (`totalPixelsPlaced`, `timesOverwritten`, `totalClicks`, `totalParcelsGenerated`, `totalMoneyGenerated`, `totalMoneySpent`, `mostExpensivePixelPrice`, `totalGameTimeSeconds`) | `UserStats.java:9-55` |
 | `pixels` | `Pixel` | `id` (PK), `x`, `y` (UK `(x,y)`), `color`, `lastModifiedAt`, `price` (défaut `10`), `user_id` (`lastModifiedBy`, index `idx_pixels_user_id`), `biome` (`Biome` enum string, défaut `PLAINE`), `is_capital` (`boolean`, défaut `false`) | `Pixel.java`, `Biome.java` |
@@ -93,25 +93,33 @@ Application web hybride combinant :
 | `upgrades` | `Upgrade` | `id` (PK), `user_id` (FK), `type`, `level`, `efficiencyLevel`, `productionLevel` ; UK `(user_id, type)` | `Upgrade.java:9-41` |
 | `brush` | `Brush` | `id` (PK), `user_id` (FK), `brushUpgrade` (`varchar(20)`) | `Brush.java:9-34` |
 | `colors` | `Color` | `id` (PK), `user_id` (FK), `colorCode` (`varchar(7)`) | `Color.java:9-34` |
+| `teams` | `Team` | `id` (PK), `name` (UK, `varchar(30)`), `leader_id` (FK UK -> `users.id`), `createdAt` ; `@OneToMany` `members` (max 10) | `Team.java:13-41` |
+| `team_invitations` | `TeamInvitation` | `id` (PK), `team_id` (FK -> `teams.id`), `invited_user_id` (FK -> `users.id`), `invited_by_id` (FK -> `users.id`), `status` (`PENDING`/`ACCEPTED`/`DECLINED`/`CANCELLED`), `createdAt` | `TeamInvitation.java:10-45` |
 
 ### 3.4 Surface API REST & WebSocket STOMP
 
-- **Endpoints REST publics** (`SecurityConfig.java:53-59`) :
+- **Endpoints REST publics** (`SecurityConfig.java:53-69`) :
   - `POST /api/auth/login`, `POST /api/auth/register` (`AuthController.java:55-105`)
   - `GET /api/pixels` (`PixelController.java:23-27`), `GET /api/rplace/structures` (`StructureController.java`), `GET /api/scoreboard` (`ScoreboardController.java:21-24`)
   - `GET /api/config/{rplace,clicker,tips}` (`ConfigController.java:23-44`)
   - `GET /api/user/{username}/stats` (`UserController.java:60-67`)
-- **Endpoints REST authentifiés** (`SecurityConfig.java:60`) :
-  - `GET /api/user/me`, `PUT /api/user/profile` (`UserController.java:32-49,69-93`)
+- **Endpoints REST authentifiés** (`SecurityConfig.java:68`) :
+  - `GET /api/user/me` (inclut `team: { id, name, role } | null`), `PUT /api/user/profile` (`UserController.java`)
   - `GET /api/user/rplace/brushes/owned`, `POST /api/user/rplace/brushes/buy` (`BrushController.java:18-36`)
   - `GET /api/user/rplace/colors/owned`, `POST /api/user/rplace/colors/buy` (`ColorController.java:18-38`)
   - `GET /api/user/clicker/state`, `POST /api/user/clicker/upgrade`, `POST /api/user/clicker/sync` (`ClickerController.java:23-48`)
   - `GET /api/user/clicker/map`, `POST /api/user/clicker/map/{unlock,place,boost,boost-all,destroy,repair,parcel-spawned,parcel-collected}` (`MapController.java`)
   - `POST /api/rplace/structures/deploy` (`StructureController.java`)
-- **WebSocket STOMP** (`WebSocketConfig.java:20-38`, `PixelWSController.java:21-46`) :
-  - Handshake : `/ws` exposé **uniquement en WebSocket natif brut** (SockJS supprimé, utilisé par `@stomp/stompjs`, `frontend/rplace-client/src/stores/rplace.ts`).
-  - Publications client (`/app/*`) : `/app/place`, `/app/place-brush`.
-  - Souscriptions serveur (`/topic/*`) : `/topic/board`, `/topic/structures`, `/topic/scoreboard`, `/topic/stats/{username}`, `/topic/errors/{username}` (erreurs de placement ciblées, restreintes à l'utilisateur authentifié dans `AuthChannelInterceptor`).
+  - **Équipes (`TeamController.java`)** :
+    - `POST /api/teams` (création, coût `500` moneys), `GET /api/teams` (liste agrégée), `GET /api/teams/me` (`200` ou `204`), `GET /api/teams/{teamId}`
+    - `PUT /api/teams/{teamId}/name`, `DELETE /api/teams/{teamId}` (dissolution), `POST /api/teams/leave`
+    - `DELETE /api/teams/{teamId}/members/{username}` (expulsion), `POST /api/teams/{teamId}/transfer-leadership`
+    - `POST /api/teams/{teamId}/invitations`, `GET /api/teams/{teamId}/invitations`, `DELETE /api/teams/{teamId}/invitations/{invitationId}`
+    - `GET /api/teams/invitations`, `POST /api/teams/invitations/{invitationId}/accept`, `POST /api/teams/invitations/{invitationId}/decline`
+- **WebSocket STOMP** (`WebSocketConfig.java:24-46`, `AuthChannelInterceptor.java`, `PixelWSController.java`, `ChatWSController.java`) :
+  - Handshake : `/ws` exposé **uniquement en WebSocket natif brut** (SockJS supprimé, utilisé par `@stomp/stompjs`, `frontend/rplace-client/src/stores/rplace.ts`), authentification JWT obligatoire sur `CONNECT` ; `SEND` restreint aux destinations `/app/**` authentifiées.
+  - Publications client (`/app/*`) : `/app/place`, `/app/place-brush`, `/app/chat`.
+  - Souscriptions serveur (`/topic/*`, `/user/queue/*`) : `/topic/board`, `/topic/structures`, `/topic/scoreboard`, `/topic/stats/{username}`, `/topic/errors/{username}` (restreints à l'utilisateur courant dans `AuthChannelInterceptor`), `/topic/chat`, `/user/queue/chat-errors` (retours d'erreur privés du chat ; accès direct `/queue/*` interdit).
 
 ### 3.5 Frontend Vue 3 (`frontend/rplace-client/src/`)
 - **108 fichiers dans `src/`** : `main.ts`, `App.vue`, `plugins/axios.ts`, 20 assets, 23 composants `.vue` (`Clicker`, `RPlace`, `Register`, `Rules` + `clicker/*`, `common/*`, `rplace/*`), 13 stores Pinia (`app`, `auth`, `rplace`, `stats` + `clicker/*`, `common/*`, `rplace/*`), 24 scripts `.ts`, 25 feuilles CSS.
@@ -197,13 +205,13 @@ m1_dwa/
 
 | Cible | Action | Commande exacte | Statut au `2026-12-06` & Notes |
 |---|---|---|---|
-| Backend | Compiler (+ test-compile) | `cd backend/rplaceserv && mvn -B test-compile` (avec JDK 17) | **PASS** (exit `0`, 67 classes source compilées release 17, 8 classes de test). |
-| Backend | Lancer les tests & verify | `cd backend/rplaceserv && mvn -B verify` (avec JDK 17) | **PASS** (exit `0` — `Tests run: 56, Failures: 0, Errors: 0, Skipped: 0`). |
+| Backend | Compiler (+ test-compile) | `cd backend/rplaceserv && mvn -B test-compile` (avec JDK 17) | **PASS** (exit `0`, 89 classes source compilées release 17, 12 classes de test). |
+| Backend | Lancer les tests & verify | `cd backend/rplaceserv && mvn -B verify` (avec JDK 17) | **PASS** (exit `0` — `Tests run: 98, Failures: 0, Errors: 0, Skipped: 0`). |
 | Backend | Packager le JAR | `cd backend/rplaceserv && mvn clean package` | Inclus dans `mvn -B verify` et dans le `Dockerfile` multi-stage. |
 | Infra | Build & lancer BDD + Backend Docker | `cp backend/.env.example backend/.env && cd backend && docker compose up -d --build` | **PASS** (`docker compose build` et démarrage isolé contre `mariadb:11.4` validés le `2026-12-01`). |
 | Frontend | Installer dépendances | `cd frontend/rplace-client && npm ci` | **PASS** (exit `0`, 185 packages installés). |
 | Frontend | Configurer env & dev server | `cp frontend/rplace-client/.env.example frontend/rplace-client/.env && cd frontend/rplace-client && npm run dev` | Port `5173`. |
-| Frontend | Vérifier types TS / Build prod | `cd frontend/rplace-client && npm run type-check && npm run build-only` | **PASS** (exit `0`, 201 modules transformés, assets `dist/` générés). |
+| Frontend | Vérifier types TS / Build prod | `cd frontend/rplace-client && npm run type-check && npm run build-only` | **PASS** (exit `0`, 209 modules transformés, assets `dist/` générés). |
 | Frontend | Preview build | `cd frontend/rplace-client && npm run preview` | Non exécuté localement. |
 | Lint / Tests Front | Lint ou tests unitaires/E2E | *(aucun script dans `package.json:6-12`)* | **Inexistant**. |
 | Scripts DB | Connexion / Diagramme ER | `backend/connectdb.sh` (`usql`) ; `backend/updateDiagramDB.sh` (`podman`) | **`NON VÉRIFIÉ`** (`usql` et `podman` absents sur l'hôte). |

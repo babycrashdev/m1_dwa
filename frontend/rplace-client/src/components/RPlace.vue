@@ -27,6 +27,10 @@
       <Scoreboard v-if="isScoreboardOpen" @close="isScoreboardOpen = false" />
       <ScoreboardPreview v-else @open="isScoreboardOpen = true" />
     </div>
+
+    <div v-if="authStore.isAuthenticated" class="area-chat">
+      <ChatPanel />
+    </div>
   </div>
 </template>
 
@@ -40,6 +44,7 @@ import RPlaceBoard from './rplace/RPlaceBoard.vue';
 import CooldownTimer from './rplace/CooldownTimer.vue';
 import Scoreboard from './rplace/Scoreboard.vue';
 import ScoreboardPreview from './rplace/ScoreboardPreview.vue';
+import ChatPanel from './rplace/ChatPanel.vue';
 
 const { store } = useRPlace();
 const authStore = useAuthStore();

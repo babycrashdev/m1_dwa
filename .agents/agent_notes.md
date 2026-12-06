@@ -152,6 +152,18 @@ Journal chronologique et append-only des découvertes transverses, contraintes t
 - **Impact** : Lors du prochain `push` sur `main` (après approbation et merge de la PR `fix/wrangler-v4 -> main`), `deploy-frontend` installera Wrangler `4.170.0` compatible avec Workers Static Assets. Comme `deploy-frontend` a pour condition `github.event_name == 'push' && github.ref == 'refs/heads/main'`, son exécution effective reste `NON VÉRIFIÉ` sur GitHub Actions jusqu'au merge sur `main`.
 - **Références / Action recommandée** : Approuver et merger la PR `fix/wrangler-v4 -> main`, puis vérifier le run `CI` déclenché sur `main`.
 
+### [2026-12-06] — Correctifs d'audit PR Équipes & Chat global (P0/P1/P2)
+- **Date** : 2026-12-06
+- **Agent / Tâche** : Correction post-audit de la PR Équipes (`/api/teams/**`) et Chat global STOMP (`main`, PR `#55`)
+- **Constat** :
+  1. **P0 STOMP `SEND`** : `AuthChannelInterceptor.java` vérifie désormais que la destination d'un frame `SEND` est non nulle et commence par `"/app/"` (sinon `AccessDeniedException`), empêchant l'injection directe vers `/topic/chat`, `/topic/board` ou `/queue/*` ; couvert par `WebSocketSecurityTest.java`.
+  2. **P1 Concurrence & Requêtes BDD** : ajout des verrous `PESSIMISTIC_WRITE` (`UserRepository.findByUsernameWithLock`, `TeamRepository.findByIdWithLock`) avec ordre cohérent `User -> Team` dans `TeamService` (`createTeam`, `acceptInvitation`, `leaveTeam`, `disbandTeam`, plus verrou `Team` sur `invitePlayer`), passage de `listTeams()` en requête JPQL agrégée `GROUP BY` (`TeamRepository.findAllTeamSummaries`), et ajout de `@EntityGraph` sur `TeamInvitationRepository`.
+  3. **P1 Exceptions & Chat** : suppression du catch-all `RuntimeException` dans `GlobalExceptionHandler` (les erreurs inattendues retombent en `500`), ajout des handlers `DataIntegrityViolationException -> 409` (message générique) et `MethodArgumentTypeMismatchException -> 400`. Dans `ChatService`, rejet des payloads bruts `> 512` caractères avant `normalizeContent()` et nettoyage périodique des entrées expirées de `lastMessageAtByUser`.
+  4. **P1 Sécurité REST** : `TeamControllerAndSecurityTest` passe sur `@WebMvcTest` + `@Import(SecurityConfig.class, JwtAuthenticationFilter.class, GlobalExceptionHandler.class)` pour vérifier réellement la chaîne de sécurité `401` sur `/api/teams/me`.
+  5. **P1/P2 Frontend & P2 Backend** : fermeture de `showTeamModal` à la déconnexion (`scripts/app.ts`), `unsubscribeFromChat()` dans `onWebSocketClose` (`stores/rplace.ts`), `sendMessage(): boolean` avec validation client et vidage conditionnel du brouillon (`stores/chat.ts`, `ChatPanel.vue`), confirmations sur actions irréversibles + état `loading` + touche `Escape` dans `TeamModal.vue`, `syncCurrentUser()` dans `teamStore.refreshAll()`, responsive `<= 1150px` sans chevauchement entre `.area-chat` et `.rplace-controls`, rejet des caractères de contrôle dans `TeamService.validateAndNormalizeName` et `.trim()` dans `kickMember`.
+- **Impact** : Sécurité STOMP et concurrence BDD verrouillées, suppression des requêtes N+1 et amélioration UX/cycle de vie côté client avant merge sur `main`.
+- **Références / Action recommandée** : `AuthChannelInterceptor.java`, `TeamService.java`, `GlobalExceptionHandler.java`, `ChatService.java`, `TeamControllerAndSecurityTest.java`, `ChatPanel.vue`, `TeamModal.vue`, `rplace.css`, `chat.css`.
+
 ### [2026-12-06] — Implémentation du Palier 1 : Carte à Biomes, Capitales & Territoires Contigus (`feat/palier-1-territoires`)
 - **Date** : 2026-12-06
 - **Agent / Tâche** : Orchestrateur — Implémentation complète Palier 1 sur `feat/palier-1-territoires`

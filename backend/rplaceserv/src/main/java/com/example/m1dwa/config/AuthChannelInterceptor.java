@@ -58,16 +58,40 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
             accessor.setUser(authentication);
             log.debug("WebSocket user connecté: {}", username);
         } else if (StompCommand.SUBSCRIBE.equals(command)) {
+            Principal user = accessor.getUser();
             String destination = accessor.getDestination();
+            if (user == null) {
+                log.warn("Souscription WebSocket refusée vers {} : utilisateur non authentifié", destination);
+                throw new AccessDeniedException("Authentification requise pour s'abonner");
+            }
             if (destination != null && (destination.startsWith("/topic/stats/") || destination.startsWith("/topic/errors/"))) {
                 String prefix = destination.startsWith("/topic/stats/") ? "/topic/stats/" : "/topic/errors/";
                 String targetUsername = destination.substring(prefix.length());
-                Principal user = accessor.getUser();
-                if (user == null || !targetUsername.equals(user.getName())) {
+                if (!targetUsername.equals(user.getName())) {
                     log.warn("Souscription WebSocket refusée vers {} pour l'utilisateur {}",
-                            destination, user != null ? user.getName() : "anonyme");
+                            destination, user.getName());
                     throw new AccessDeniedException("Accès refusé au canal privé d'un autre utilisateur");
                 }
+            } else if (destination != null && destination.startsWith("/queue/")) {
+                log.warn("Souscription directe à une file privée refusée vers {} pour l'utilisateur {}",
+                        destination, user.getName());
+                throw new AccessDeniedException("Accès direct aux files privées interdit");
+            } else if (destination != null && destination.startsWith("/user/") && !destination.startsWith("/user/queue/")) {
+                log.warn("Souscription WebSocket refusée vers {} pour l'utilisateur {}",
+                        destination, user.getName());
+                throw new AccessDeniedException("Accès refusé à la file privée d'un autre utilisateur");
+            }
+        } else if (StompCommand.SEND.equals(command)) {
+            Principal user = accessor.getUser();
+            String destination = accessor.getDestination();
+            if (user == null) {
+                log.warn("Envoi WebSocket refusé vers {} : utilisateur non authentifié", destination);
+                throw new AccessDeniedException("Authentification requise pour envoyer un message");
+            }
+            if (destination == null || !destination.startsWith("/app/")) {
+                log.warn("Envoi WebSocket refusé vers {} pour l'utilisateur {} : destination non autorisée",
+                        destination, user.getName());
+                throw new AccessDeniedException("Destination d'envoi WebSocket interdite");
             }
         }
 

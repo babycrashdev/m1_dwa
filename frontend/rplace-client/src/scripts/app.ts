@@ -20,6 +20,9 @@ export function useApp() {
   const loadingStore = useLoadingStore();
   
   const { showAuth, currentView } = storeToRefs(appStore);
+  const showStatsModal = ref(false);
+  const statsUsername = ref('');
+  const showTeamModal = ref(false);
 
   onMounted(async () => {
     loadingStore.performTransition(async () => {
@@ -70,6 +73,7 @@ export function useApp() {
     } else {
       gameStore.stopSpawnerTimer();
       upgradeStore.stopProductionLoop();
+      showTeamModal.value = false;
       if (currentView.value === 'clicker') {
         currentView.value = 'grid';
       }
@@ -92,9 +96,6 @@ export function useApp() {
     showAuth.value = !showAuth.value;
   };
 
-  const showStatsModal = ref(false);
-  const statsUsername = ref('');
-
   const openStats = (username: string) => {
     statsUsername.value = username;
     showStatsModal.value = true;
@@ -102,6 +103,18 @@ export function useApp() {
 
   const closeStats = () => {
     showStatsModal.value = false;
+  };
+
+  const openTeamModal = () => {
+    if (!authStore.isAuthenticated) {
+      showAuth.value = true;
+      return;
+    }
+    showTeamModal.value = true;
+  };
+
+  const closeTeamModal = () => {
+    showTeamModal.value = false;
   };
 
   return {
@@ -112,6 +125,9 @@ export function useApp() {
     showStatsModal,
     statsUsername,
     openStats,
-    closeStats
+    closeStats,
+    showTeamModal,
+    openTeamModal,
+    closeTeamModal
   };
 }
