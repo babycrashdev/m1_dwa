@@ -147,8 +147,8 @@ public class ClickerService {
             user.setLastClickerSyncAt(now.minusSeconds(gameConfigService.getClickerConfig().getSyncIntervalMs() / 1000 + 1));
         }
         
-        long secondsElapsed = Duration.between(user.getLastClickerSyncAt(), now).toSeconds();
-        if (secondsElapsed <= 0) secondsElapsed = 1;
+        double secondsElapsed = Duration.between(user.getLastClickerSyncAt(), now).toMillis() / 1000.0;
+        if (secondsElapsed < 1.0) secondsElapsed = 1.0;
 
         long maxPossible = calculateMaxPossibleGain(user, secondsElapsed);
         
@@ -218,18 +218,36 @@ public class ClickerService {
 
     /* Utilistaion de l'IA pour l'aide à la realisation et surtout le debbugage (Je me plantais à 
     chaque fois dans les calculs, je l'ai refait 15 fois au moins cette méthode) */
-    private long calculateMaxPossibleGain(User user, long seconds) {
+    private long calculateMaxPossibleGain(User user, double seconds) {
         List<Upgrade> upgrades = upgradeRepository.findByUser(user);
         List<Slot> slots = slotRepository.findByUserOrderBySlotIndexAsc(user);
-        
-        double passiveIncomePerSec = calculatePassiveIncome(upgrades);
+        Map<String, UpgradeDefinition> configMap = gameConfigService.getUpgrades();
+
+        double maxWorkerWeightInWindow = 0;
+        for (Upgrade u : upgrades) {
+            if (u.getLevel() <= 0) continue;
+            UpgradeDefinition def = configMap.get(u.getType());
+            if (def == null || !"WORKER".equals(def.getCategory())) continue;
+
+            double prod = def.getBaseProduction() + (u.getProductionLevel() * (def.getUpgrades().containsKey("production") ? def.getUpgrades().get("production").getIncreasePerLevel() : 0));
+            double intervalSec = (def.getBaseIntervalMs() - (u.getEfficiencyLevel() * (def.getUpgrades().containsKey("efficiency") ? def.getUpgrades().get("efficiency").getReductionPerLevelMs() : 0))) / 1000.0;
+            if (intervalSec < 0.1) intervalSec = 0.1;
+
+            double maxCycles = Math.ceil(seconds / intervalSec);
+            maxWorkerWeightInWindow += u.getLevel() * prod * maxCycles;
+        }
+
+        long baseCarValue = gameConfigService.getClickerConfig().getBaseCarValue();
         long maxCarValue = calculateTotalClickValue(upgrades, slots);
-        long maxActiveIncomePerSec = 15 * maxCarValue;
+        long buildingBonusSum = Math.max(0L, maxCarValue - baseCarValue);
 
         long deployedEntrepots = structureRepository.countByOwnerAndBuildingType(user, "ENTREPOT");
         double entrepotMultiplier = 1.0 + (0.10 * deployedEntrepots);
 
-        return (long) ((passiveIncomePerSec + maxActiveIncomePerSec) * seconds * entrepotMultiplier);
+        double maxValuePerWeight = (maxCarValue * entrepotMultiplier) + buildingBonusSum;
+        double totalMaxWeight = maxWorkerWeightInWindow + (15.0 * seconds);
+
+        return (long) Math.ceil(totalMaxWeight * maxValuePerWeight);
     }
 
     private Upgrade getOrCreateUpgrade(User user, String type) {
