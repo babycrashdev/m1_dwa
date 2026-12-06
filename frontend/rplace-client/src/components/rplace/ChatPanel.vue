@@ -72,7 +72,7 @@
             @keydown.stop
             @keyup.stop
           />
-          <button type="submit" class="chat-panel__send" title="Envoyer">
+          <button type="submit" class="chat-panel__send" :disabled="!canSend" title="Envoyer">
             Envoyer
           </button>
         </div>
@@ -103,6 +103,7 @@ const messagesContainer = ref<HTMLElement | null>(null);
 
 const currentUsername = computed(() => authStore.user?.username ?? '');
 const draftLength = computed(() => draft.value.trim().length);
+const canSend = computed(() => draftLength.value > 0 && draftLength.value <= MAX_CHAT_MESSAGE_LENGTH);
 
 function formatTime(isoTimestamp: string): string {
   const date = new Date(isoTimestamp);
@@ -124,9 +125,11 @@ function scrollToBottom() {
 }
 
 function handleSubmit() {
-  const toSend = draft.value;
-  chatStore.sendMessage(toSend);
-  if (toSend.trim().length > 0 && toSend.trim().length <= MAX_CHAT_MESSAGE_LENGTH) {
+  if (!canSend.value) {
+    return;
+  }
+  const sent = chatStore.sendMessage(draft.value);
+  if (sent) {
     draft.value = '';
   }
 }

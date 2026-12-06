@@ -46,8 +46,12 @@
         <div v-if="teamStore.error" class="alert alert--error">{{ teamStore.error }}</div>
         <div v-if="teamStore.successMessage" class="alert alert--success">{{ teamStore.successMessage }}</div>
 
+        <div v-if="teamStore.loading" class="empty-state">
+          Chargement des données d'équipe...
+        </div>
+
         <!-- TAB 1: MON ÉQUIPE -->
-        <template v-if="activeTab === 'my-team'">
+        <template v-else-if="activeTab === 'my-team'">
           <div v-if="!teamStore.myTeam" class="section-card">
             <div class="section-header">
               <h3 class="section-title">Créer une équipe</h3>
@@ -240,12 +244,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import { useTeamStore } from '../../stores/team';
 import { useAuthStore } from '../../stores/auth';
 import { useGameStore } from '../../stores/clicker/game';
 
-defineEmits(['close']);
+const emit = defineEmits<{
+  (e: 'close'): void;
+}>();
 
 const teamStore = useTeamStore();
 const authStore = useAuthStore();
@@ -256,12 +262,23 @@ const newTeamName = ref('');
 const inviteUsername = ref('');
 const renameValue = ref('');
 
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    emit('close');
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener('keydown', handleKeydown);
   teamStore.clearMessages();
   await teamStore.refreshAll();
   if (teamStore.myTeam) {
     renameValue.value = teamStore.myTeam.name;
   }
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown);
 });
 
 async function handleCreate() {
@@ -299,14 +316,26 @@ async function handleKick(username: string) {
 }
 
 async function handleTransfer(username: string) {
+  if (!window.confirm(`Nommer ${username} comme nouveau chef d'équipe ? Tu perdras le rôle de chef.`)) {
+    return;
+  }
   await teamStore.transferLeadership(username);
 }
 
 async function handleLeave() {
+  const message = teamStore.isLeader
+    ? 'Quitter cette équipe ? Si d\'autres membres restent, le rôle de chef sera transféré au membre le plus ancien ; sinon l\'équipe sera supprimée.'
+    : 'Es-tu sûr de vouloir quitter cette équipe ?';
+  if (!window.confirm(message)) {
+    return;
+  }
   await teamStore.leaveTeam();
 }
 
 async function handleDisband() {
+  if (!window.confirm('Dissoudre définitivement cette équipe ? Tous les membres seront retirés et les invitations annulées.')) {
+    return;
+  }
   await teamStore.disbandTeam();
 }
 </script>

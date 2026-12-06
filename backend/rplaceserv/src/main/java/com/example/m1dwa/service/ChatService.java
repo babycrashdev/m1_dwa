@@ -11,12 +11,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Service
 public class ChatService {
 
     public static final int MAX_MESSAGE_LENGTH = 200;
+    public static final int MAX_RAW_MESSAGE_LENGTH = 512;
     public static final Duration COOLDOWN = Duration.ofSeconds(1);
+    public static final Duration CLEANUP_INTERVAL = Duration.ofMinutes(5);
 
     public static final String ERROR_EMPTY_MESSAGE = "EMPTY_MESSAGE";
     public static final String ERROR_MESSAGE_TOO_LONG = "MESSAGE_TOO_LONG";
@@ -24,6 +27,7 @@ public class ChatService {
 
     private final Clock clock;
     private final ConcurrentHashMap<String, Instant> lastMessageAtByUser = new ConcurrentHashMap<>();
+    private final AtomicReference<Instant> lastCleanupAt;
 
     @Autowired
     public ChatService() {
@@ -32,6 +36,7 @@ public class ChatService {
 
     public ChatService(Clock clock) {
         this.clock = clock;
+        this.lastCleanupAt = new AtomicReference<>(clock.instant());
     }
 
     public record ChatProcessResult(ChatMessageDTO message, ChatErrorDTO error) {
@@ -42,9 +47,15 @@ public class ChatService {
 
     public ChatProcessResult processMessage(String username, ChatMessageRequest request) {
         Instant now = clock.instant();
+        maybeCleanupExpiredCooldowns(now);
 
         if (request == null || request.content() == null) {
             return error(ERROR_EMPTY_MESSAGE, "Le message ne peut pas être vide.", now);
+        }
+
+        if (request.content().length() > MAX_RAW_MESSAGE_LENGTH) {
+            return error(ERROR_MESSAGE_TOO_LONG,
+                    "Le message dépasse la limite de " + MAX_MESSAGE_LENGTH + " caractères.", now);
         }
 
         String normalized = normalizeContent(request.content());
@@ -71,6 +82,20 @@ public class ChatService {
         }
 
         return new ChatProcessResult(new ChatMessageDTO(username, normalized, now), null);
+    }
+
+    public int getTrackedUsersCount() {
+        return lastMessageAtByUser.size();
+    }
+
+    private void maybeCleanupExpiredCooldowns(Instant now) {
+        Instant previous = lastCleanupAt.get();
+        if (Duration.between(previous, now).compareTo(CLEANUP_INTERVAL) >= 0
+                && lastCleanupAt.compareAndSet(previous, now)) {
+            lastMessageAtByUser.entrySet().removeIf(
+                    entry -> Duration.between(entry.getValue(), now).compareTo(COOLDOWN) >= 0
+            );
+        }
     }
 
     private String normalizeContent(String raw) {

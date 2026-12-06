@@ -102,9 +102,14 @@ export const useChatStore = defineStore('chat', () => {
     isSubscribed.value = true;
   }
 
-  function sendMessage(content: string) {
+  function sendMessage(content: string): boolean {
     if (!authStore.isAuthenticated) {
-      return;
+      return false;
+    }
+
+    const trimmed = content.trim();
+    if (trimmed.length === 0 || trimmed.length > MAX_CHAT_MESSAGE_LENGTH) {
+      return false;
     }
 
     if (!rplaceStore.stompClient || !rplaceStore.stompClient.connected) {
@@ -113,13 +118,14 @@ export const useChatStore = defineStore('chat', () => {
         content: 'Connexion au chat indisponible.',
         timestamp: new Date().toISOString()
       });
-      return;
+      return false;
     }
 
     rplaceStore.stompClient.publish({
       destination: '/app/chat',
       body: JSON.stringify({ content })
     });
+    return true;
   }
 
   function setOpen(open: boolean) {

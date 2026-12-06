@@ -118,6 +118,7 @@ export const useTeamStore = defineStore('team', () => {
         error.value = null;
         try {
             await Promise.all([
+                syncCurrentUser(),
                 fetchMyTeam(),
                 fetchPendingInvitations(),
                 fetchTeams()

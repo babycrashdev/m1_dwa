@@ -4,6 +4,7 @@ import com.example.m1dwa.config.ConflictException;
 import com.example.m1dwa.config.GlobalExceptionHandler;
 import com.example.m1dwa.config.JwtAuthenticationFilter;
 import com.example.m1dwa.config.JwtUtils;
+import com.example.m1dwa.config.SecurityConfig;
 import com.example.m1dwa.controller.TeamController;
 import com.example.m1dwa.controller.UserController;
 import com.example.m1dwa.dto.TeamDetailDTO;
@@ -18,28 +19,23 @@ import com.example.m1dwa.service.PixelService;
 import com.example.m1dwa.service.ScoreboardService;
 import com.example.m1dwa.service.TeamService;
 import com.example.m1dwa.service.UserStatsService;
-import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -48,62 +44,57 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@ExtendWith(MockitoExtension.class)
+@WebMvcTest(controllers = TeamController.class)
+@Import({SecurityConfig.class, JwtAuthenticationFilter.class, GlobalExceptionHandler.class})
 class TeamControllerAndSecurityTest {
 
-    @Mock private TeamService teamService;
-    @Mock private JwtUtils jwtUtils;
-    @Mock private UserRepository userRepository;
-    @Mock private WalletRepository walletRepository;
-    @Mock private PasswordEncoder passwordEncoder;
-    @Mock private PixelService pixelService;
-    @Mock private ScoreboardService scoreboardService;
-    @Mock private UserStatsService userStatsService;
+    private static final String VALID_TOKEN = "valid.jwt.token";
+    private static final String AUTH_HEADER = "Bearer " + VALID_TOKEN;
 
-    @InjectMocks
-    private TeamController teamController;
+    @Autowired
+    private MockMvc mockMvc;
 
-    @InjectMocks
-    private UserController userController;
+    @MockBean
+    private TeamService teamService;
 
-    private MockMvc teamMockMvc;
-    private Authentication aliceAuth;
+    @MockBean
+    private JwtUtils jwtUtils;
+
+    @MockBean
+    private UserDetailsService userDetailsService;
 
     @BeforeEach
     void setUp() {
-        teamMockMvc = MockMvcBuilders.standaloneSetup(teamController)
-                .setControllerAdvice(new GlobalExceptionHandler())
-                .build();
-        aliceAuth = mock(Authentication.class);
-        lenient().when(aliceAuth.getName()).thenReturn("alice");
+        UserDetails aliceDetails = new org.springframework.security.core.userdetails.User(
+                "alice", "hash", List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+        when(jwtUtils.validateJwtToken(VALID_TOKEN)).thenReturn(true);
+        when(jwtUtils.getUsernameFromJwtToken(VALID_TOKEN)).thenReturn("alice");
+        when(userDetailsService.loadUserByUsername("alice")).thenReturn(aliceDetails);
     }
 
     @Test
-    void unauthenticatedRequestToTeamsShouldReturn401ViaEntryPoint() throws Exception {
-        UserDetailsService userDetailsService = mock(UserDetailsService.class);
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter();
-        ReflectionTestUtils.setField(filter, "jwtUtils", jwtUtils);
-        ReflectionTestUtils.setField(filter, "userDetailsService", userDetailsService);
+    void unauthenticatedAndInvalidJwtRequestsToTeamsMeShouldReturn401ThroughSecurityChain() throws Exception {
+        mockMvc.perform(get("/api/teams/me"))
+                .andExpect(status().isUnauthorized());
 
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/teams");
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        FilterChain filterChain = mock(FilterChain.class);
+        when(jwtUtils.validateJwtToken("invalid.token")).thenReturn(false);
+        mockMvc.perform(get("/api/teams/me")
+                        .header("Authorization", "Bearer invalid.token"))
+                .andExpect(status().isUnauthorized());
 
-        try {
-            filter.doFilter(request, response, filterChain);
-            assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
-            verify(filterChain).doFilter(request, response);
-
-            HttpStatusEntryPoint entryPoint = new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);
-            entryPoint.commence(request, response, new InsufficientAuthenticationException("Unauthorized"));
-            assertThat(response.getStatus()).isEqualTo(401);
-        } finally {
-            SecurityContextHolder.clearContext();
-        }
+        when(teamService.getMyTeam("alice")).thenReturn(Optional.empty());
+        mockMvc.perform(get("/api/teams/me")
+                        .header("Authorization", AUTH_HEADER))
+                .andExpect(status().isNoContent());
     }
 
     @Test
@@ -114,8 +105,8 @@ class TeamControllerAndSecurityTest {
         );
         when(teamService.createTeam("alice", "Alpha")).thenReturn(dto);
 
-        teamMockMvc.perform(post("/api/teams")
-                        .principal(aliceAuth)
+        mockMvc.perform(post("/api/teams")
+                        .header("Authorization", AUTH_HEADER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Alpha\"}"))
                 .andExpect(status().isCreated())
@@ -123,16 +114,16 @@ class TeamControllerAndSecurityTest {
                 .andExpect(jsonPath("$.leaderUsername").value("alice"));
 
         when(teamService.createTeam("alice", "ab")).thenThrow(new IllegalArgumentException("Nom invalide"));
-        teamMockMvc.perform(post("/api/teams")
-                        .principal(aliceAuth)
+        mockMvc.perform(post("/api/teams")
+                        .header("Authorization", AUTH_HEADER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"ab\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("BAD_REQUEST"));
 
         when(teamService.createTeam("alice", "Taken")).thenThrow(new ConflictException("Déjà pris"));
-        teamMockMvc.perform(post("/api/teams")
-                        .principal(aliceAuth)
+        mockMvc.perform(post("/api/teams")
+                        .header("Authorization", AUTH_HEADER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Taken\"}"))
                 .andExpect(status().isConflict())
@@ -142,26 +133,68 @@ class TeamControllerAndSecurityTest {
     @Test
     void endpointsShouldMap403ForNonLeader404ForMissingTeamAnd204ForNoTeam() throws Exception {
         when(teamService.renameTeam("alice", 10L, "NewName")).thenThrow(new AccessDeniedException("Refusé"));
-        teamMockMvc.perform(put("/api/teams/10/name")
-                        .principal(aliceAuth)
+        mockMvc.perform(put("/api/teams/10/name")
+                        .header("Authorization", AUTH_HEADER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"NewName\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("FORBIDDEN"));
 
         when(teamService.getTeamById(999L)).thenThrow(new NoSuchElementException("Introuvable"));
-        teamMockMvc.perform(get("/api/teams/999").principal(aliceAuth))
+        mockMvc.perform(get("/api/teams/999")
+                        .header("Authorization", AUTH_HEADER))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("NOT_FOUND"));
 
         when(teamService.getMyTeam("alice")).thenReturn(Optional.empty());
-        teamMockMvc.perform(get("/api/teams/me").principal(aliceAuth))
+        mockMvc.perform(get("/api/teams/me")
+                        .header("Authorization", AUTH_HEADER))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void exceptionHandlerShouldMapDataIntegrityTo409TypeMismatchTo400AndUnexpectedRuntimeTo500() throws Exception {
+        when(teamService.createTeam("alice", "RaceTeam"))
+                .thenThrow(new DataIntegrityViolationException("Duplicate entry 'RaceTeam' for key 'UK_teams_name'"));
+        mockMvc.perform(post("/api/teams")
+                        .header("Authorization", AUTH_HEADER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"RaceTeam\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("CONFLICT"))
+                .andExpect(jsonPath("$.message").value("Conflit avec une ressource existante"));
+
+        mockMvc.perform(get("/api/teams/not-a-number")
+                        .header("Authorization", AUTH_HEADER))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("BAD_REQUEST"));
+
+        when(teamService.getTeamById(42L)).thenThrow(new RuntimeException("internal db details"));
+        mockMvc.perform(get("/api/teams/42")
+                        .header("Authorization", AUTH_HEADER))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.error").value("INTERNAL_SERVER_ERROR"))
+                .andExpect(jsonPath("$.message").value("Erreur interne du serveur"));
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void getCurrentUserShouldIncludeTeamInfoForLeaderMemberAndNullWhenNoTeam() {
+        UserRepository userRepository = mock(UserRepository.class);
+        WalletRepository walletRepository = mock(WalletRepository.class);
+        ScoreboardService scoreboardService = mock(ScoreboardService.class);
+
+        UserController userController = new UserController();
+        ReflectionTestUtils.setField(userController, "userRepository", userRepository);
+        ReflectionTestUtils.setField(userController, "walletRepository", walletRepository);
+        ReflectionTestUtils.setField(userController, "passwordEncoder", mock(PasswordEncoder.class));
+        ReflectionTestUtils.setField(userController, "pixelService", mock(PixelService.class));
+        ReflectionTestUtils.setField(userController, "scoreboardService", scoreboardService);
+        ReflectionTestUtils.setField(userController, "userStatsService", mock(UserStatsService.class));
+
+        Authentication aliceAuth = mock(Authentication.class);
+        when(aliceAuth.getName()).thenReturn("alice");
+
         User alice = new User();
         alice.setId(1L);
         alice.setUsername("alice");

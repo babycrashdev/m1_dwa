@@ -120,6 +120,31 @@ class ChatServiceTest {
         assertThat(result.message().content()).isEqualTo(xssPayload);
     }
 
+    @Test
+    void oversizedRawPayloadShouldBeRejectedBeforeNormalizationWithoutConsumingCooldown() {
+        String hugeWhitespacePayload = " ".repeat(ChatService.MAX_RAW_MESSAGE_LENGTH + 1);
+
+        ChatService.ChatProcessResult rejected = chatService.processMessage("alice", new ChatMessageRequest(hugeWhitespacePayload));
+
+        assertThat(rejected.isSuccess()).isFalse();
+        assertThat(rejected.error().code()).isEqualTo(ChatService.ERROR_MESSAGE_TOO_LONG);
+
+        ChatService.ChatProcessResult validFollowUp = chatService.processMessage("alice", new ChatMessageRequest("OK"));
+        assertThat(validFollowUp.isSuccess()).isTrue();
+    }
+
+    @Test
+    void expiredCooldownEntriesShouldBeCleanedUpPeriodically() {
+        assertThat(chatService.processMessage("alice", new ChatMessageRequest("Msg 1")).isSuccess()).isTrue();
+        assertThat(chatService.processMessage("bob", new ChatMessageRequest("Msg 2")).isSuccess()).isTrue();
+        assertThat(chatService.getTrackedUsersCount()).isEqualTo(2);
+
+        clock.advance(ChatService.CLEANUP_INTERVAL);
+
+        assertThat(chatService.processMessage("charlie", new ChatMessageRequest("Msg 3")).isSuccess()).isTrue();
+        assertThat(chatService.getTrackedUsersCount()).isEqualTo(1);
+    }
+
     private static final class MutableClock extends Clock {
         private Instant current;
 

@@ -85,7 +85,7 @@ class TeamServiceTest {
 
     @Test
     void createTeamShouldSucceedWithExact500MoneysAndMinLength3() {
-        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(userRepository.findByUsernameWithLock("alice")).thenReturn(Optional.of(alice));
         when(teamRepository.existsByNameIgnoreCase("Abc")).thenReturn(false);
         when(walletRepository.findByUserUsernameWithLock("alice")).thenReturn(Optional.of(aliceWallet));
         when(teamRepository.save(any(Team.class))).thenAnswer(inv -> {
@@ -116,7 +116,7 @@ class TeamServiceTest {
     @Test
     void createTeamShouldSucceedWithExactMaxLength30() {
         String name30 = "A".repeat(30);
-        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(userRepository.findByUsernameWithLock("alice")).thenReturn(Optional.of(alice));
         when(teamRepository.existsByNameIgnoreCase(name30)).thenReturn(false);
         when(walletRepository.findByUserUsernameWithLock("alice")).thenReturn(Optional.of(aliceWallet));
         when(teamRepository.save(any(Team.class))).thenAnswer(inv -> {
@@ -134,7 +134,7 @@ class TeamServiceTest {
     }
 
     @Test
-    void createTeamShouldRejectInvalidNameBoundaries() {
+    void createTeamShouldRejectInvalidNameBoundariesAndControlChars() {
         assertThatThrownBy(() -> teamService.createTeam("alice", null))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> teamService.createTeam("alice", "   "))
@@ -143,6 +143,12 @@ class TeamServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> teamService.createTeam("alice", "A".repeat(31)))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> teamService.createTeam("alice", "Alpha\nTeam"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> teamService.createTeam("alice", "Alpha\rTeam"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> teamService.createTeam("alice", "Alpha\tTeam"))
+                .isInstanceOf(IllegalArgumentException.class);
 
         verify(walletRepository, never()).save(any());
         verify(teamRepository, never()).save(any());
@@ -150,7 +156,7 @@ class TeamServiceTest {
 
     @Test
     void createTeamShouldRejectDuplicateNameCaseInsensitive() {
-        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(userRepository.findByUsernameWithLock("alice")).thenReturn(Optional.of(alice));
         when(teamRepository.existsByNameIgnoreCase("alpha")).thenReturn(true);
 
         assertThatThrownBy(() -> teamService.createTeam("alice", "  alpha "))
@@ -163,7 +169,7 @@ class TeamServiceTest {
     @Test
     void createTeamShouldRejectWhenUserAlreadyInTeam() {
         createTeamEntity(10L, "Existing", alice);
-        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(userRepository.findByUsernameWithLock("alice")).thenReturn(Optional.of(alice));
 
         assertThatThrownBy(() -> teamService.createTeam("alice", "NewTeam"))
                 .isInstanceOf(IllegalStateException.class);
@@ -174,7 +180,7 @@ class TeamServiceTest {
     @Test
     void createTeamShouldRejectWith499MoneysOrMissingWallet() {
         aliceWallet.setMoneys(499L);
-        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(userRepository.findByUsernameWithLock("alice")).thenReturn(Optional.of(alice));
         when(teamRepository.existsByNameIgnoreCase("Pixels")).thenReturn(false);
         when(walletRepository.findByUserUsernameWithLock("alice")).thenReturn(Optional.of(aliceWallet));
 
@@ -195,7 +201,7 @@ class TeamServiceTest {
     void invitePlayerShouldSucceedWhenTeamHas9Members() {
         Team team = createTeamEntity(10L, "Alpha", alice);
         when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
-        when(teamRepository.findById(10L)).thenReturn(Optional.of(team));
+        when(teamRepository.findByIdWithLock(10L)).thenReturn(Optional.of(team));
         when(userRepository.findByUsername("bob")).thenReturn(Optional.of(bob));
         when(userRepository.countByTeamId(10L)).thenReturn(9L);
         when(teamInvitationRepository.existsByTeamIdAndInvitedUserIdAndStatus(10L, 2L, TeamInvitationStatus.PENDING))
@@ -221,7 +227,7 @@ class TeamServiceTest {
 
         // Non-leader -> 403
         when(userRepository.findByUsername("bob")).thenReturn(Optional.of(bob));
-        when(teamRepository.findById(10L)).thenReturn(Optional.of(team));
+        when(teamRepository.findByIdWithLock(10L)).thenReturn(Optional.of(team));
         assertThatThrownBy(() -> teamService.invitePlayer("bob", 10L, "charlie"))
                 .isInstanceOf(AccessDeniedException.class);
 
@@ -259,8 +265,9 @@ class TeamServiceTest {
         TeamInvitation invitation = new TeamInvitation(50L, team, bob, alice, TeamInvitationStatus.PENDING, LocalDateTime.now());
         TeamInvitation otherInvitation = new TeamInvitation(51L, team, bob, alice, TeamInvitationStatus.PENDING, LocalDateTime.now());
 
-        when(userRepository.findByUsername("bob")).thenReturn(Optional.of(bob));
+        when(userRepository.findByUsernameWithLock("bob")).thenReturn(Optional.of(bob));
         when(teamInvitationRepository.findById(50L)).thenReturn(Optional.of(invitation));
+        when(teamRepository.findByIdWithLock(10L)).thenReturn(Optional.of(team));
         when(userRepository.countByTeamId(10L)).thenReturn(9L);
         when(teamInvitationRepository.findByInvitedUserIdAndStatusOrderByCreatedAtDesc(2L, TeamInvitationStatus.PENDING))
                 .thenReturn(List.of(otherInvitation));
@@ -280,13 +287,14 @@ class TeamServiceTest {
         TeamInvitation invitation = new TeamInvitation(50L, team, bob, alice, TeamInvitationStatus.PENDING, LocalDateTime.now());
 
         // Wrong recipient -> 403
-        when(userRepository.findByUsername("charlie")).thenReturn(Optional.of(charlie));
+        when(userRepository.findByUsernameWithLock("charlie")).thenReturn(Optional.of(charlie));
         when(teamInvitationRepository.findById(50L)).thenReturn(Optional.of(invitation));
         assertThatThrownBy(() -> teamService.acceptInvitation("charlie", 50L))
                 .isInstanceOf(AccessDeniedException.class);
 
         // Team full at acceptance time (10 members) -> 400
-        when(userRepository.findByUsername("bob")).thenReturn(Optional.of(bob));
+        when(userRepository.findByUsernameWithLock("bob")).thenReturn(Optional.of(bob));
+        when(teamRepository.findByIdWithLock(10L)).thenReturn(Optional.of(team));
         when(userRepository.countByTeamId(10L)).thenReturn(10L);
         assertThatThrownBy(() -> teamService.acceptInvitation("bob", 50L))
                 .isInstanceOf(IllegalStateException.class);
@@ -334,7 +342,8 @@ class TeamServiceTest {
         bob.setTeam(team);
         bob.setTeamJoinedAt(LocalDateTime.now());
 
-        when(userRepository.findByUsername("bob")).thenReturn(Optional.of(bob));
+        when(userRepository.findByUsernameWithLock("bob")).thenReturn(Optional.of(bob));
+        when(teamRepository.findByIdWithLock(10L)).thenReturn(Optional.of(team));
         when(userRepository.findByTeamIdOrderByTeamJoinedAtAscIdAsc(10L)).thenReturn(List.of(alice, bob));
 
         teamService.leaveTeam("bob");
@@ -353,7 +362,8 @@ class TeamServiceTest {
         charlie.setTeam(team);
         charlie.setTeamJoinedAt(LocalDateTime.now().minusHours(1));
 
-        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(userRepository.findByUsernameWithLock("alice")).thenReturn(Optional.of(alice));
+        when(teamRepository.findByIdWithLock(10L)).thenReturn(Optional.of(team));
         when(userRepository.findByTeamIdOrderByTeamJoinedAtAscIdAsc(10L)).thenReturn(List.of(alice, bob, charlie));
 
         teamService.leaveTeam("alice");
@@ -368,7 +378,8 @@ class TeamServiceTest {
     void leaveTeamByLastMemberShouldAutoDeleteTeamAndInvitations() {
         Team team = createTeamEntity(10L, "Alpha", alice);
 
-        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(userRepository.findByUsernameWithLock("alice")).thenReturn(Optional.of(alice));
+        when(teamRepository.findByIdWithLock(10L)).thenReturn(Optional.of(team));
         when(userRepository.findByTeamIdOrderByTeamJoinedAtAscIdAsc(10L)).thenReturn(List.of(alice));
 
         teamService.leaveTeam("alice");
@@ -380,7 +391,7 @@ class TeamServiceTest {
 
     @Test
     void leaveTeamWithoutTeamShouldThrowIllegalState() {
-        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(userRepository.findByUsernameWithLock("alice")).thenReturn(Optional.of(alice));
 
         assertThatThrownBy(() -> teamService.leaveTeam("alice"))
                 .isInstanceOf(IllegalStateException.class);
@@ -437,7 +448,7 @@ class TeamServiceTest {
         assertThatThrownBy(() -> teamService.kickMember("alice", 10L, "charlie"))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        teamService.kickMember("alice", 10L, "bob");
+        teamService.kickMember("alice", 10L, "  bob  ");
         assertThat(bob.getTeam()).isNull();
         verify(userRepository).save(bob);
     }
@@ -473,12 +484,12 @@ class TeamServiceTest {
         Team team = createTeamEntity(10L, "Alpha", alice);
         bob.setTeam(team);
 
-        when(userRepository.findByUsername("bob")).thenReturn(Optional.of(bob));
-        when(teamRepository.findById(10L)).thenReturn(Optional.of(team));
+        when(userRepository.findByUsernameWithLock("bob")).thenReturn(Optional.of(bob));
+        when(teamRepository.findByIdWithLock(10L)).thenReturn(Optional.of(team));
         assertThatThrownBy(() -> teamService.disbandTeam("bob", 10L))
                 .isInstanceOf(AccessDeniedException.class);
 
-        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(userRepository.findByUsernameWithLock("alice")).thenReturn(Optional.of(alice));
         when(userRepository.findByTeamIdOrderByTeamJoinedAtAscIdAsc(10L)).thenReturn(List.of(alice, bob));
 
         teamService.disbandTeam("alice", 10L);
@@ -495,8 +506,9 @@ class TeamServiceTest {
     @Test
     void listTeamsAndGetMyTeamShouldReturnExpectedDTOs() {
         Team team = createTeamEntity(10L, "Alpha", alice);
-        when(teamRepository.findAll()).thenReturn(List.of(team));
-        when(userRepository.countByTeamId(10L)).thenReturn(4L);
+        when(teamRepository.findAllTeamSummaries(10)).thenReturn(List.of(
+                new TeamSummaryDTO(10L, "Alpha", "alice", 4L, 10)
+        ));
 
         List<TeamSummaryDTO> summaries = teamService.listTeams();
         assertThat(summaries).hasSize(1);

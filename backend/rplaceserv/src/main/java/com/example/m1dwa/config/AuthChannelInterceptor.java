@@ -82,9 +82,15 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
             }
         } else if (StompCommand.SEND.equals(command)) {
             Principal user = accessor.getUser();
+            String destination = accessor.getDestination();
             if (user == null) {
-                log.warn("Envoi WebSocket refusé vers {} : utilisateur non authentifié", accessor.getDestination());
+                log.warn("Envoi WebSocket refusé vers {} : utilisateur non authentifié", destination);
                 throw new AccessDeniedException("Authentification requise pour envoyer un message");
+            }
+            if (destination == null || !destination.startsWith("/app/")) {
+                log.warn("Envoi WebSocket refusé vers {} pour l'utilisateur {} : destination non autorisée",
+                        destination, user.getName());
+                throw new AccessDeniedException("Destination d'envoi WebSocket interdite");
             }
         }
 

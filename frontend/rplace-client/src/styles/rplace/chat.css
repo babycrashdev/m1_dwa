@@ -212,8 +212,13 @@
   transition: background 0.2s;
 }
 
-.chat-panel__send:hover {
+.chat-panel__send:hover:not(:disabled) {
   background: #e03d00;
+}
+
+.chat-panel__send:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .chat-panel__footer {
@@ -227,4 +232,12 @@
 .chat-panel__counter.is-over {
   color: #f87171;
   font-weight: 700;
+}
+
+@media (max-width: 1150px) {
+  .chat-panel {
+    width: 300px;
+    height: 300px;
+    max-height: calc(100vh - 200px);
+  }
 }

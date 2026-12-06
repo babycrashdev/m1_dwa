@@ -20,6 +20,9 @@ export function useApp() {
   const loadingStore = useLoadingStore();
   
   const { showAuth, currentView } = storeToRefs(appStore);
+  const showStatsModal = ref(false);
+  const statsUsername = ref('');
+  const showTeamModal = ref(false);
 
   onMounted(async () => {
     loadingStore.performTransition(async () => {
@@ -70,6 +73,7 @@ export function useApp() {
     } else {
       gameStore.stopSpawnerTimer();
       upgradeStore.stopProductionLoop();
+      showTeamModal.value = false;
       if (currentView.value === 'clicker') {
         currentView.value = 'grid';
       }
@@ -91,10 +95,6 @@ export function useApp() {
   const toggleAuth = () => {
     showAuth.value = !showAuth.value;
   };
-
-  const showStatsModal = ref(false);
-  const statsUsername = ref('');
-  const showTeamModal = ref(false);
 
   const openStats = (username: string) => {
     statsUsername.value = username;

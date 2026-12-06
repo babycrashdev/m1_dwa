@@ -176,4 +176,27 @@ class WebSocketSecurityTest {
 
         assertThat(interceptor.preSend(authMsg, messageChannel)).isNotNull();
     }
+
+    @Test
+    void sendShouldRejectNullOrNonAppDestinationsForAuthenticatedUser() {
+        UsernamePasswordAuthenticationToken aliceAuth = new UsernamePasswordAuthenticationToken(
+                "alice", null, List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+
+        StompHeaderAccessor nullDestAccessor = StompHeaderAccessor.create(StompCommand.SEND);
+        nullDestAccessor.setUser(aliceAuth);
+        Message<byte[]> nullDestMsg = MessageBuilder.createMessage(new byte[0], nullDestAccessor.getMessageHeaders());
+        assertThatThrownBy(() -> interceptor.preSend(nullDestMsg, messageChannel))
+                .isInstanceOf(AccessDeniedException.class);
+
+        for (String forbiddenDest : List.of("/topic/chat", "/topic/board", "/queue/chat-errors", "/user/queue/chat-errors")) {
+            StompHeaderAccessor forbiddenAccessor = StompHeaderAccessor.create(StompCommand.SEND);
+            forbiddenAccessor.setDestination(forbiddenDest);
+            forbiddenAccessor.setUser(aliceAuth);
+            Message<byte[]> forbiddenMsg = MessageBuilder.createMessage(new byte[0], forbiddenAccessor.getMessageHeaders());
+
+            assertThatThrownBy(() -> interceptor.preSend(forbiddenMsg, messageChannel))
+                    .isInstanceOf(AccessDeniedException.class);
+        }
+    }
 }

@@ -166,6 +166,7 @@ export const useRPlaceStore = defineStore('rplace', {
           }
         },
         onWebSocketClose: () => {
+          useChatStore().unsubscribeFromChat();
           if (!isIntentionalDisconnect && serverStore.isOnline) {
             console.warn('[ServerSecurity] WebSocket fermé');
             serverStore.reportFailure();

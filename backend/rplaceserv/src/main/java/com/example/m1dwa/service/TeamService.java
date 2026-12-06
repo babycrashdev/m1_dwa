@@ -49,7 +49,7 @@ public class TeamService {
     @Transactional
     public TeamDetailDTO createTeam(String username, String rawName) {
         String normalizedName = validateAndNormalizeName(rawName);
-        User user = getUserOrThrow(username);
+        User user = getUserWithLockOrThrow(username);
 
         if (user.getTeam() != null) {
             throw new IllegalStateException("Vous appartenez déjà à une équipe");
@@ -87,15 +87,7 @@ public class TeamService {
 
     @Transactional(readOnly = true)
     public List<TeamSummaryDTO> listTeams() {
-        return teamRepository.findAll().stream()
-                .map(team -> new TeamSummaryDTO(
-                        team.getId(),
-                        team.getName(),
-                        team.getLeader().getUsername(),
-                        userRepository.countByTeamId(team.getId()),
-                        MAX_MEMBERS
-                ))
-                .toList();
+        return teamRepository.findAllTeamSummaries(MAX_MEMBERS);
     }
 
     @Transactional(readOnly = true)
@@ -119,7 +111,7 @@ public class TeamService {
     @Transactional
     public TeamInvitationDTO invitePlayer(String leaderUsername, Long teamId, String rawTargetUsername) {
         User leader = getUserOrThrow(leaderUsername);
-        Team team = getTeamOrThrow(teamId);
+        Team team = getTeamWithLockOrThrow(teamId);
         assertIsLeader(team, leader, "Seul le chef d'équipe peut inviter un joueur");
 
         if (rawTargetUsername == null || rawTargetUsername.isBlank()) {
@@ -182,7 +174,7 @@ public class TeamService {
 
     @Transactional
     public TeamDetailDTO acceptInvitation(String username, Long invitationId) {
-        User user = getUserOrThrow(username);
+        User user = getUserWithLockOrThrow(username);
         TeamInvitation invitation = teamInvitationRepository.findById(invitationId)
                 .orElseThrow(() -> new NoSuchElementException("Invitation introuvable"));
 
@@ -198,7 +190,10 @@ public class TeamService {
             throw new IllegalStateException("Vous appartenez déjà à une équipe");
         }
 
-        Team team = invitation.getTeam();
+        Team team = getTeamWithLockOrThrow(invitation.getTeam().getId());
+        if (user.getTeam() != null) {
+            throw new IllegalStateException("Vous appartenez déjà à une équipe");
+        }
         if (userRepository.countByTeamId(team.getId()) >= MAX_MEMBERS) {
             throw new IllegalStateException("L'équipe a atteint sa taille maximale (10 membres)");
         }
@@ -257,9 +252,13 @@ public class TeamService {
 
     @Transactional
     public void leaveTeam(String username) {
-        User user = getUserOrThrow(username);
-        Team team = user.getTeam();
-        if (team == null) {
+        User user = getUserWithLockOrThrow(username);
+        if (user.getTeam() == null) {
+            throw new IllegalStateException("Vous n'appartenez à aucune équipe");
+        }
+
+        Team team = getTeamWithLockOrThrow(user.getTeam().getId());
+        if (user.getTeam() == null || !user.getTeam().getId().equals(team.getId())) {
             throw new IllegalStateException("Vous n'appartenez à aucune équipe");
         }
 
@@ -308,7 +307,11 @@ public class TeamService {
         Team team = getTeamOrThrow(teamId);
         assertIsLeader(team, leader, "Seul le chef d'équipe peut expulser un membre");
 
-        User target = userRepository.findByUsername(targetUsername)
+        if (targetUsername == null || targetUsername.isBlank()) {
+            throw new IllegalArgumentException("Le nom du joueur à expulser est requis");
+        }
+
+        User target = userRepository.findByUsername(targetUsername.trim())
                 .orElseThrow(() -> new NoSuchElementException("Joueur introuvable"));
 
         if (target.getId().equals(leader.getId())) {
@@ -354,8 +357,8 @@ public class TeamService {
 
     @Transactional
     public void disbandTeam(String leaderUsername, Long teamId) {
-        User leader = getUserOrThrow(leaderUsername);
-        Team team = getTeamOrThrow(teamId);
+        User leader = getUserWithLockOrThrow(leaderUsername);
+        Team team = getTeamWithLockOrThrow(teamId);
         assertIsLeader(team, leader, "Seul le chef d'équipe peut dissoudre l'équipe");
 
         teamInvitationRepository.deleteByTeamId(team.getId());
@@ -374,6 +377,12 @@ public class TeamService {
         if (rawName == null) {
             throw new IllegalArgumentException("Le nom d'équipe est requis");
         }
+        for (int i = 0; i < rawName.length(); i++) {
+            char c = rawName.charAt(i);
+            if (c < 0x20 || c == 0x7F) {
+                throw new IllegalArgumentException("Le nom d'équipe contient des caractères non autorisés");
+            }
+        }
         String trimmed = rawName.trim();
         if (trimmed.length() < MIN_NAME_LENGTH || trimmed.length() > MAX_NAME_LENGTH) {
             throw new IllegalArgumentException("Le nom d'équipe doit contenir entre 3 et 30 caractères");
@@ -386,8 +395,18 @@ public class TeamService {
                 .orElseThrow(() -> new NoSuchElementException("Utilisateur non trouvé"));
     }
 
+    private User getUserWithLockOrThrow(String username) {
+        return userRepository.findByUsernameWithLock(username)
+                .orElseThrow(() -> new NoSuchElementException("Utilisateur non trouvé"));
+    }
+
     private Team getTeamOrThrow(Long teamId) {
         return teamRepository.findById(teamId)
+                .orElseThrow(() -> new NoSuchElementException("Équipe introuvable"));
+    }
+
+    private Team getTeamWithLockOrThrow(Long teamId) {
+        return teamRepository.findByIdWithLock(teamId)
                 .orElseThrow(() -> new NoSuchElementException("Équipe introuvable"));
     }
 
